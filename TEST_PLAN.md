@@ -1,0 +1,64 @@
+# TEST_PLAN.md — The Forgotten Forest
+
+Rules: never mark a test passed without running it. Distinguish **headless** (lua5.4 + mocked Roblox API) from **Studio** (real engine via Vinegar Flatpak / MCP) from **device** (real touch/gamepad hardware or Studio device emulation). Re-run the full regression set after every phase.
+
+## Standard pre-build checks (every change)
+
+1. `lua5.4 tests/logic_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
+2. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+3. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+
+## Regression — inherited movement (must pass after every phase)
+
+Headless suite (`tests/logic_test.lua`, 8 scenarios) covers, in this copy (Phase 0 run: all passed):
+
+1. Spawn defaults: WalkSpeed 16, JumpPower 58, HUD + step sound created.
+2. Idle: stamina stays 100.
+3. Sprint: WalkSpeed 34, stamina drains (24/s), FOV widens, gait speed 1.6×.
+4. Slide: jump disabled, HipHeight drops, slide pose applied, dust on, starts at 34 (no boost), decelerates, camera drops, gait weight 0.001.
+5. Slide ends: jump/hip/pose/dust restored, sprint resumes if Shift held.
+6. Slide gating: `C` does nothing when not sprinting (and, per scenario 7, while crouched).
+7. Crouch: speed 8, HipHeight −0.83 (feet stay grounded), camera −0.6, pose applied, jump retained, sprint/slide blocked while crouched, gait blend 0.55 at 0.5× speed, stop-fade to 0.001, clean restore on release; `X` works as Studio-safe crouch key.
+8. Exhaustion: at ≤0.001 stamina sprint cuts out; blocked until regen to 40; then sprint allowed again.
+
+Studio spot-checks (persistent states, sampled live): walk displacement, sprint-held WalkSpeed/FOV, crouch-held WalkSpeed/HipHeight/CameraOffset. Transient states (mid-slide, jump apex) need video capture or human play — see KI-06.
+
+## Functional tests by phase (pending — add results as phases land)
+
+- **Phase 1 (architecture):** multi-client Studio server (1 client + test clients) sees identical authoritative run state; movement adapter reports correct states (idle/walk/sprint/crouch/slide/airborne) server-side; remotes reject malformed args (wrong types, NaN, oversized numbers, spoofed instances) without errors or state change; rate limiting trips on spam.
+- **Phase 2 (camera/input):** first↔third-person toggle (mouse, touch button, gamepad D-pad), sensitivity/FOV settings persist per session, no avatar clipping blocking vision in first person; sprint/crouch/dash reachable on touch (buttons) and gamepad (stick-press/B/shoulder per final bindings); hold-vs-toggle options work; PreferredInput switches prompt glyphs when device changes.
+- **Phase 3 (procedural world):** ≥100 seeds generated in Studio/headless harness: different seeds differ, same seed+generator version reproduces layout/resources; campsite flattened and safe, no enemy spawns in starter protection, mandatory objectives reachable, no overlapping major structures; generation yields (no server freeze) and completes before players spawn; 1–5 clients see the same world.
+- **Phase 4 (time/survival):** full 300 s cycle (or dev-shortened cycle) syncs `ClockTime`/lighting across clients; sunset warning fires; health/hunger/stamina change server-side only; starvation damage, fall damage rules, exhaustion behaviour verified.
+- **Phase 5 (interaction/inventory):** two players interact with the same pickup simultaneously — exactly one obtains it, no duplication, no overflow loss; swap/drop/equip atomic; quest items flagged; ProximityPrompt distance validated server-side (teleporting client attempts rejected).
+- **Phase 6 (gathering/campfire):** chop/mine/harvest yields correct items once per node state; campfire light/fuel/upgrade/relight/protection radius server-checked; fire-out removes protection but keeps upgrades.
+- **Phase 7 (wildlife/combat):** server-validated hits only (out-of-range/cooldown-failed swings deal 0), projectile/ammo accounting, dash evasion without i-frame exploits; downed → revive/bleed-out, disconnect/reset exploits tested.
+- **Phase 8 (horror/stealth):** crouch-quiet approach vs. sprint approach changes stalker's investigation target; last-known-position searching (no omniscience); flashlight/light repulsion; encounters paced by director (no overlapping major attacks); accessibility toggles (shake/flashing) honoured.
+- **Phase 9 (crafting/building):** craft without materials/station rejected; placement preview ≠ final (server collision/distance/material checks); overlap, blocking campsite services/paths/rescues rejected; dismantle refund exact; build limit enforced.
+- **Phase 10 (food/farming/fishing):** hunger values, cooking timers, growth stages, fishing zones; no progression without the required station/tool.
+- **Phase 11 (map/loot/biomes):** fog-of-war, markers, compass; loot tables weighted + mandatory items guaranteed reachable; biome content gates by campfire level where designed.
+- **Phase 12 (rescues/story):** all 4 rescues completable in generated worlds; escort NPC recovers from stuck states; rescue grants exactly one campaign bonus (unique count).
+- **Phase 13 (raids/dungeons/bosses):** warning → budget-limited raid → completion rewards once; phases telegraphed; multiplayer scaling by budget, not raw HP multiplication.
+- **Phase 14 (weather/events):** scheduler prevents simultaneous incompatible majors; weather effects on fire/fuel/visibility match config.
+- **Phase 15 (merchants/companions):** transactions server-validated (no negative/duplicate trades); companion caps and stuck recovery.
+- **Phase 16 (99-night campaign):** physical nights vs. campaign days tracked separately; advance = 1 + rescues + unique bed tiers (max 9) applied once per completed night; skipped numbers never skip story/difficulty triggers; day 99 victory incl. endings; endless mode continues scaling.
+- **Phase 17 (classes/progression):** each class completable without purchases; permanent unlocks/XP survive run resets; run inventory does not leak into profile data.
+- **Phase 18 (lobby/teleport):** solo + party reserved-server flows, partial-teleport failure handling, same run identity for party, rejoin policy — requires an authorized published experience (Studio playtest cannot validate live teleports).
+- **Phase 19 (persistence):** save/resume at dawn/objectives/periodic/exit/shutdown; failed and duplicate saves are safe (UpdateAsync + session locking); corrupted/missing fields fall back without data wipe; generator-version migration; dev vs. production stores separated. **Do not enable Studio access to production data without authorization.**
+- **Phase 20 (UI/audio/accessibility):** HUD legible and non-blocking at phone/tablet/console resolutions (device simulator + hardware where possible); gamepad navigation through every menu; reduced shake/flashing/bob, volume, UI scale settings work; important cues never audio-only.
+- **Phase 21 (security/performance):** exploit battery from plan §21 (invalid/spammed remotes, duplication, impossible-distance harvesting, unauthorized damage/placement/rewards, movement exploits beyond sprint-34/slide tolerance, reconnect/session exploits); measure FPS/memory/server CPU on target-class devices (targets: ≥30 FPS low-end mobile, ≈60 PC), generation time, replication volume; profile with MicroProfiler/Scene Analysis before optimizing.
+
+## Multiplayer tests
+
+1-player, 2-player and 5-player Studio sessions (Test tab / multi-client): shared world/fire/campaign, individual inventories, simultaneous gathering and combat, revive, disconnect/reconnect, team defeat. Record player count and any desync per run.
+
+## Procedural-generation tests
+
+Seed harness (Phase 3): at least 100 seeds pre-release (plan §22); assert campsite, starter resources, rescue reachability, route navigability, determinism per generator version. Store failing seeds in KNOWN_ISSUES.md.
+
+## Cross-platform tests
+
+Keyboard/mouse, touchscreen (Studio device simulator + real phone where available), gamepad (emulator + real controller where available), small/large screens, first- and third-person. Linux note: Studio via Vinegar only; project must remain under `~/Documents` for Flatpak filesystem access.
+
+## Phase 0 results (2026-12-16)
+
+All Phase 0 checks in PROGRESS.md passed. Untested at Phase 0 (by design, not oversights): touch/gamepad controls, multiplayer beyond single-client Play (server script did generate the world alone), first-person mode (does not exist yet), persistence (does not exist yet), performance on mobile hardware.

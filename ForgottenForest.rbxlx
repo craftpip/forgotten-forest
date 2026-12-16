@@ -1,0 +1,1429 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<External>null</External>
+	<External>nil</External>
+	<Item class="Workspace" referent="RBX0">
+		<Properties>
+			<string name="Name">Workspace</string>
+		</Properties>
+		<Item class="Part" referent="RBX10">
+			<Properties>
+				<string name="Name">Underlay</string>
+				<Vector3 name="size"><X>400</X><Y>2</Y><Z>400</Z></Vector3>
+				<CoordinateFrame name="CFrame"><X>0</X><Y>-5</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame>
+				<bool name="Anchored">true</bool>
+			</Properties>
+		</Item>
+		<Item class="Part" referent="RBX11">
+			<Properties>
+				<string name="Name">SpawnLocation</string>
+				<Vector3 name="size"><X>24</X><Y>2</Y><Z>24</Z></Vector3>
+				<CoordinateFrame name="CFrame"><X>0</X><Y>1</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame>
+				<bool name="Anchored">true</bool>
+			</Properties>
+		</Item>
+	</Item>
+	<Item class="Lighting" referent="RBX1">
+		<Properties>
+			<string name="Name">Lighting</string>
+		</Properties>
+	</Item>
+	<Item class="ReplicatedStorage" referent="RBX2">
+		<Properties>
+			<string name="Name">ReplicatedStorage</string>
+		</Properties>
+	</Item>
+	<Item class="ServerScriptService" referent="RBX3">
+		<Properties>
+			<string name="Name">ServerScriptService</string>
+		</Properties>
+		<Item class="Script" referent="RBX30">
+			<Properties>
+				<string name="Name">MapSetup</string>
+				<ProtectedString name="Source"><![CDATA[-- Map setup: styles the spawn box, generates uneven forest terrain around it,
+-- and scatters trees/rocks/bushes. Runs once on the server at Play/start.
+-- Terrain/forest only exist at runtime (not in Edit), which is fine for play.
+
+local Lighting = game:GetService("Lighting")
+local terrain = workspace.Terrain
+
+local function style(part, color, material)
+	part.Color = color
+	part.Material = material
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+end
+
+local spawn = workspace:WaitForChild("SpawnLocation")
+style(spawn, Color3.fromRGB(205, 210, 198), Enum.Material.Concrete)
+
+local underlay = workspace:FindFirstChild("Underlay")
+if underlay and underlay:IsA("BasePart") then
+	style(underlay, Color3.fromRGB(62, 48, 36), Enum.Material.Mud)
+end
+
+Lighting.ClockTime = 13.5
+Lighting.Brightness = 2.2
+Lighting.Ambient = Color3.fromRGB(70, 72, 82)
+Lighting.OutdoorAmbient = Color3.fromRGB(110, 120, 140)
+Lighting.EnvironmentDiffuseScale = 0.45
+Lighting.EnvironmentSpecularScale = 0.45
+
+if not Lighting:FindFirstChildOfClass("Atmosphere") then
+	local atmosphere = Instance.new("Atmosphere")
+	atmosphere.Density = 0.22
+	atmosphere.Offset = 0.15
+	atmosphere.Color = Color3.fromRGB(170, 200, 190)
+	atmosphere.Decay = Color3.fromRGB(90, 110, 105)
+	atmosphere.Glare = 0.1
+	atmosphere.Haze = 1.2
+	atmosphere.Parent = Lighting
+end
+
+if not terrain:FindFirstChildOfClass("Clouds") then
+	local clouds = Instance.new("Clouds")
+	clouds.Density = 0.35
+	clouds.Parent = terrain
+end
+
+-- Terrain ------------------------------------------------------------------
+-- Square spawn clearing (matching the square spawn box) blends into rolling
+-- noise hills, with higher rim mountains far out to bound the world.
+
+local rng = Random.new(20261210)
+
+local function terrainHeight(x, z)
+	local d = math.max(math.abs(x), math.abs(z))
+	local blend = math.clamp((d - 18) / 24, 0, 1)
+	local smooth = blend * blend * (3 - 2 * blend)
+
+	local height = 5 * math.noise(x * 0.015, z * 0.015, 7)
+		+ 2.4 * math.noise(x * 0.045, z * 0.045, 13)
+		+ 0.8 * math.noise(x * 0.12, z * 0.12, 29)
+	height *= smooth
+
+	if d > 135 then
+		height += (d - 135) * 0.22
+	end
+	return height
+end
+
+local function terrainSlope(x, z)
+	local h = terrainHeight(x, z)
+	return math.abs(terrainHeight(x + 4, z) - h) + math.abs(terrainHeight(x, z + 4) - h)
+end
+
+terrain:Clear()
+
+local WORLD_HALF = 170
+local STEP = 4
+local columnCount = 0
+for gx = -WORLD_HALF, WORLD_HALF - STEP, STEP do
+	for gz = -WORLD_HALF, WORLD_HALF - STEP, STEP do
+		local x = gx + STEP / 2
+		local z = gz + STEP / 2
+		local top = terrainHeight(x, z)
+		local bottom = -6
+		local material = terrainSlope(x, z) > 2.4 and Enum.Material.Rock or Enum.Material.Grass
+		terrain:FillBlock(
+			CFrame.new(x, (bottom + top) / 2, z),
+			Vector3.new(STEP, top - bottom, STEP),
+			material
+		)
+		columnCount += 1
+		if columnCount % 800 == 0 then
+			task.wait()
+		end
+	end
+end
+
+-- Forest -------------------------------------------------------------------
+
+local forest = Instance.new("Folder")
+forest.Name = "Forest"
+
+local trunkColors = {
+	Color3.fromRGB(101, 67, 33),
+	Color3.fromRGB(84, 55, 28),
+	Color3.fromRGB(116, 78, 42),
+}
+local leafColors = {
+	Color3.fromRGB(52, 96, 44),
+	Color3.fromRGB(64, 116, 52),
+	Color3.fromRGB(44, 82, 38),
+	Color3.fromRGB(76, 128, 58),
+}
+
+local function makePart(parent, shape, size, cframe, color, material)
+	local part = Instance.new("Part")
+	part.Shape = shape
+	part.Size = size
+	part.CFrame = cframe
+	part.Color = color
+	part.Material = material
+	part.Anchored = true
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = parent
+	return part
+end
+
+-- Climb tower --------------------------------------------------------------
+-- Very long spiral climb made of random objects: jump object-to-object from
+-- the ground (crate/barrel/chair/table/tire/rock/bookshelf/washer/mushroom)
+-- up to the finish pad at the top. Neon checkpoint platforms every 8 objects
+-- only record progress; they never move you or change your respawn point.
+
+local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService")
+
+local tower = Instance.new("Folder")
+tower.Name = "ClimbTower"
+
+local TOWER_CENTER = Vector3.new(26, 0, -10)
+local LEVELS = 64
+local LEVEL_HEIGHT = 5.0
+local TOWER_RADIUS = 4.6
+
+local checkpointPads = {}
+local killPads = {}
+
+local woodColors = {
+	Color3.fromRGB(150, 100, 60),
+	Color3.fromRGB(120, 78, 44),
+	Color3.fromRGB(168, 118, 72),
+}
+local fabricColors = {
+	Color3.fromRGB(198, 64, 64),
+	Color3.fromRGB(64, 120, 214),
+	Color3.fromRGB(64, 178, 84),
+	Color3.fromRGB(238, 178, 42),
+	Color3.fromRGB(150, 84, 210),
+}
+local metalColors = {
+	Color3.fromRGB(150, 154, 160),
+	Color3.fromRGB(120, 126, 134),
+	Color3.fromRGB(96, 102, 110),
+}
+
+-- First object's top sits one crate-height above the terrain at the tower
+-- base, so the climb starts from the ground (walk up to it, jump on).
+local FIRST_XZ = Vector3.new(TOWER_CENTER.X, 0, TOWER_CENTER.Z + TOWER_RADIUS)
+local BASE_TOP = terrainHeight(FIRST_XZ.X, FIRST_XZ.Z) + 2.8
+
+local function levelTop(i)
+	local ang = math.rad(i * 30 + math.floor(i / 8) * 35)
+	return Vector3.new(
+		TOWER_CENTER.X + math.sin(ang) * TOWER_RADIUS,
+		BASE_TOP + i * LEVEL_HEIGHT,
+		TOWER_CENTER.Z + math.cos(ang) * TOWER_RADIUS
+	), ang
+end
+
+local function makeRandomObject(i)
+	local topPos, ang = levelTop(i)
+	local yaw = ang + rng:NextNumber(-0.25, 0.25)
+	local kind = if i == 0 then 1 else rng:NextInteger(1, 9)
+
+	local model = Instance.new("Model")
+	model.Name = "Obj" .. i
+
+	local base = CFrame.new(topPos) * CFrame.Angles(0, yaw, 0)
+	local function part(shape, size, offset, color, material, rot)
+		local cf = base * CFrame.new(offset)
+		if rot then
+			cf *= rot
+		end
+		return makePart(model, shape, size, cf, color, material)
+	end
+
+	local wood = woodColors[rng:NextInteger(1, #woodColors)]
+	local fabric = fabricColors[rng:NextInteger(1, #fabricColors)]
+	local metal = metalColors[rng:NextInteger(1, #metalColors)]
+	local darkWood = Color3.fromRGB(84, 55, 28)
+	local spinZ = CFrame.Angles(0, 0, math.rad(90))
+
+	if kind == 1 then
+		-- Crate stack with a rimmed top.
+		part(Enum.PartType.Block, Vector3.new(3.4, 2.8, 3.4), Vector3.new(0, -1.4, 0), wood, Enum.Material.Wood)
+		part(Enum.PartType.Block, Vector3.new(3.7, 0.35, 3.7), Vector3.new(0, -0.18, 0), darkWood, Enum.Material.Wood)
+		part(Enum.PartType.Block, Vector3.new(3.5, 0.5, 0.25), Vector3.new(0, -1.4, 1.72), darkWood, Enum.Material.Wood, CFrame.Angles(0, 0, math.rad(32)))
+		part(Enum.PartType.Block, Vector3.new(3.5, 0.5, 0.25), Vector3.new(0, -1.4, 1.72), darkWood, Enum.Material.Wood, CFrame.Angles(0, 0, math.rad(-32)))
+	elseif kind == 2 then
+		-- Barrel with metal bands.
+		part(Enum.PartType.Cylinder, Vector3.new(2.9, 2.8, 2.8), Vector3.new(0, -1.4, 0), wood, Enum.Material.Wood, spinZ)
+		for _, bandY in ipairs({ -0.8, -2.0 }) do
+			part(Enum.PartType.Cylinder, Vector3.new(0.3, 3.0, 3.0), Vector3.new(0, bandY, 0), metal, Enum.Material.Metal, spinZ)
+		end
+	elseif kind == 3 then
+		-- Chair: seat is the landing, backrest behind.
+		part(Enum.PartType.Block, Vector3.new(3, 0.4, 3), Vector3.new(0, -0.2, 0), fabric, Enum.Material.SmoothPlastic)
+		part(Enum.PartType.Block, Vector3.new(3, 2.6, 0.4), Vector3.new(0, -1.7, -1.3), fabric, Enum.Material.SmoothPlastic)
+		for _, sx in ipairs({ -1.2, 1.2 }) do
+			for _, sz in ipairs({ -1.2, 1.2 }) do
+				part(Enum.PartType.Block, Vector3.new(0.35, 2.2, 0.35), Vector3.new(sx, -1.5, sz), darkWood, Enum.Material.Wood)
+			end
+		end
+	elseif kind == 4 then
+		-- Table.
+		part(Enum.PartType.Block, Vector3.new(4.2, 0.4, 3.4), Vector3.new(0, -0.2, 0), wood, Enum.Material.WoodPlanks)
+		for _, sx in ipairs({ -1.8, 1.8 }) do
+			for _, sz in ipairs({ -1.4, 1.4 }) do
+				part(Enum.PartType.Block, Vector3.new(0.4, 2.8, 0.4), Vector3.new(sx, -1.8, sz), darkWood, Enum.Material.Wood)
+			end
+		end
+	elseif kind == 5 then
+		-- Tire stack.
+		for j = 1, 2 do
+			part(Enum.PartType.Cylinder, Vector3.new(0.9, 3.2, 3.2), Vector3.new(0, -0.45 - (j - 1) * 0.95, 0), Color3.fromRGB(36, 38, 42), Enum.Material.SmoothPlastic, spinZ)
+		end
+		part(Enum.PartType.Cylinder, Vector3.new(0.15, 1.3, 1.3), Vector3.new(0, 0.02, 0), Color3.fromRGB(16, 16, 18), Enum.Material.SmoothPlastic, spinZ)
+	elseif kind == 6 then
+		-- Rock with a flattened landing top.
+		part(Enum.PartType.Ball, Vector3.new(4, 3, 4), Vector3.new(0, -1.5, 0), Color3.fromRGB(112, 112, 118), Enum.Material.Slate)
+		part(Enum.PartType.Block, Vector3.new(2.6, 0.5, 2.6), Vector3.new(0, -0.25, 0), Color3.fromRGB(124, 124, 130), Enum.Material.Slate)
+	elseif kind == 7 then
+		-- Bookshelf with colorful spines.
+		part(Enum.PartType.Block, Vector3.new(3.6, 3.4, 1.3), Vector3.new(0, -1.7, 0), darkWood, Enum.Material.Wood)
+		for shelf = 1, 3 do
+			local bx = -1.35
+			while bx < 1.3 do
+				local bw = rng:NextNumber(0.35, 0.6)
+				part(
+					Enum.PartType.Block,
+					Vector3.new(bw, 0.8, 0.25),
+					Vector3.new(bx + bw / 2, -0.9 - (shelf - 1) * 1.05, 0.72),
+					fabricColors[rng:NextInteger(1, #fabricColors)],
+					Enum.Material.SmoothPlastic
+				)
+				bx += bw + 0.08
+			end
+		end
+	elseif kind == 8 then
+		-- Washing machine with a round door.
+		part(Enum.PartType.Block, Vector3.new(3.2, 3, 2.6), Vector3.new(0, -1.5, 0), Color3.fromRGB(225, 228, 232), Enum.Material.Metal)
+		part(Enum.PartType.Cylinder, Vector3.new(0.3, 1.8, 1.8), Vector3.new(0, -1.6, 1.35), Color3.fromRGB(36, 44, 56), Enum.Material.Glass, CFrame.Angles(0, math.rad(90), 0))
+		part(Enum.PartType.Block, Vector3.new(1, 0.3, 0.3), Vector3.new(0.9, -0.35, 1.35), metal, Enum.Material.Metal)
+	else
+		-- Mushroom: stem with a wide cap to land on.
+		part(Enum.PartType.Cylinder, Vector3.new(2.4, 1.4, 1.4), Vector3.new(0, -1.9, 0), Color3.fromRGB(238, 228, 200), Enum.Material.SmoothPlastic, spinZ)
+		part(Enum.PartType.Ball, Vector3.new(4.6, 1.9, 4.6), Vector3.new(0, -0.95, 0), Color3.fromRGB(198, 44, 44), Enum.Material.SmoothPlastic)
+		for spot = 1, 4 do
+			local a = rng:NextNumber(0, math.pi * 2)
+			local r = rng:NextNumber(0.8, 1.8)
+			part(
+				Enum.PartType.Ball,
+				Vector3.new(0.55, 0.3, 0.55),
+				Vector3.new(math.cos(a) * r, -0.35, math.sin(a) * r),
+				Color3.fromRGB(245, 245, 240),
+				Enum.Material.SmoothPlastic
+			)
+		end
+	end
+
+	model.Parent = tower
+	return model, topPos, ang
+end
+
+local checkpointIndex = 0
+for i = 0, LEVELS - 1 do
+	local _, topPos, ang = makeRandomObject(i)
+
+	if i % 8 == 7 then
+		checkpointIndex += 1
+		local outward = Vector3.new(math.sin(ang), 0, math.cos(ang))
+		local padXZ = topPos + outward * 6
+		local pad = makePart(
+			tower,
+			Enum.PartType.Block,
+			Vector3.new(9, 1, 7),
+			CFrame.new(Vector3.new(padXZ.X, topPos.Y - 0.5, padXZ.Z)) * CFrame.Angles(0, ang, 0),
+			Color3.fromRGB(85, 255, 120),
+			Enum.Material.Neon
+		)
+		pad.Name = "Checkpoint" .. checkpointIndex
+		pad:SetAttribute("Stage", checkpointIndex)
+		CollectionService:AddTag(pad, "Checkpoint")
+		table.insert(checkpointPads, pad)
+
+		if checkpointIndex % 2 == 0 then
+			local kill = makePart(
+				tower,
+				Enum.PartType.Block,
+				Vector3.new(2, 0.5, 2),
+				pad.CFrame * CFrame.new(Vector3.new(3, 0.75, 2)),
+				Color3.fromRGB(255, 60, 50),
+				Enum.Material.Neon
+			)
+			kill.Name = "KillBlock"
+			table.insert(killPads, kill)
+		end
+	end
+end
+
+do
+	local lastTop = levelTop(LEVELS - 1)
+	checkpointIndex += 1
+	local finish = makePart(
+		tower,
+		Enum.PartType.Cylinder,
+		Vector3.new(1.2, 13, 13),
+		CFrame.new(TOWER_CENTER.X, lastTop.Y + 4.2, TOWER_CENTER.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(255, 190, 40),
+		Enum.Material.Neon
+	)
+	finish.Name = "Finish"
+	finish:SetAttribute("Stage", checkpointIndex)
+	CollectionService:AddTag(finish, "Checkpoint")
+	table.insert(checkpointPads, finish)
+
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Top
+	gui.Parent = finish
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.Text = "FINISH"
+	label.TextScaled = true
+	label.TextColor3 = Color3.fromRGB(20, 20, 20)
+	label.Parent = gui
+end
+
+tower.Parent = workspace
+
+-- Height scoreboard ---------------------------------------------------------
+-- Server tracks each player's max height reached (root Y above ground level),
+-- publishes it in leaderstats, and renders the ranked top 8 on a physical
+-- banner north of spawn so it is visible on arrival.
+
+local maxHeight = {}
+
+local bannerLabel = nil
+do
+	local bannerCenter = Vector3.new(0, 7, -20)
+	for _, sideX in ipairs({ -6.2, 6.2 }) do
+		makePart(
+			workspace,
+			Enum.PartType.Block,
+			Vector3.new(0.8, 10, 0.8),
+			CFrame.new(bannerCenter.X + sideX, 5, bannerCenter.Z),
+			Color3.fromRGB(84, 55, 28),
+			Enum.Material.Wood
+		)
+	end
+	makePart(
+		workspace,
+		Enum.PartType.Block,
+		Vector3.new(14.5, 0.8, 0.8),
+		CFrame.new(bannerCenter.X, 10.2, bannerCenter.Z),
+		Color3.fromRGB(84, 55, 28),
+		Enum.Material.Wood
+	)
+	local board = makePart(
+		workspace,
+		Enum.PartType.Block,
+		Vector3.new(14, 5, 0.6),
+		CFrame.new(bannerCenter.X, bannerCenter.Y, bannerCenter.Z),
+		Color3.fromRGB(24, 28, 36),
+		Enum.Material.SmoothPlastic
+	)
+	board.Name = "ScoreboardBanner"
+
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Back
+	gui.Parent = board
+	bannerLabel = Instance.new("TextLabel")
+	bannerLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	bannerLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
+	bannerLabel.Size = UDim2.new(0.8, 0, 0.82, 0)
+	bannerLabel.BackgroundTransparency = 1
+	bannerLabel.Font = Enum.Font.GothamBold
+	bannerLabel.TextScaled = true
+	bannerLabel.TextColor3 = Color3.fromRGB(245, 245, 240)
+	bannerLabel.Text = "HEIGHT LEADERBOARD"
+	bannerLabel.Parent = gui
+end
+
+local function refreshBanner()
+	if not bannerLabel then
+		return
+	end
+	local rows = {}
+	for player, height in pairs(maxHeight) do
+		table.insert(rows, { name = player.DisplayName, height = height })
+	end
+	table.sort(rows, function(a, b)
+		return a.height > b.height
+	end)
+
+	local lines = { "HEIGHT LEADERBOARD" }
+	if #rows == 0 then
+		table.insert(lines, "No climbers yet")
+	else
+		for i = 1, math.min(8, #rows) do
+			table.insert(lines, string.format("%d. %s - %d", i, rows[i].name, rows[i].height))
+		end
+	end
+	bannerLabel.Text = table.concat(lines, "\n")
+end
+
+local function ensureLeaderstats(player)
+	if player:FindFirstChild("leaderstats") then
+		return
+	end
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	local heightValue = Instance.new("IntValue")
+	heightValue.Name = "Height"
+	heightValue.Value = maxHeight[player] or 0
+	heightValue.Parent = stats
+	stats.Parent = player
+end
+
+Players.PlayerAdded:Connect(ensureLeaderstats)
+for _, player in ipairs(Players:GetPlayers()) do
+	ensureLeaderstats(player)
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.5)
+		local changed = false
+		for _, player in ipairs(Players:GetPlayers()) do
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if humanoid and root and humanoid.FloorMaterial ~= Enum.Material.Air then
+				local height = math.max(0, math.floor(root.Position.Y) - 3)
+				if height > (maxHeight[player] or 0) then
+					maxHeight[player] = height
+					changed = true
+					local stats = player:FindFirstChild("leaderstats")
+					local heightValue = stats and stats:FindFirstChild("Height")
+					if heightValue then
+						heightValue.Value = height
+					end
+				end
+			end
+		end
+		if changed then
+			refreshBanner()
+		end
+	end
+end)
+
+local stageOf = {}
+
+for _, pad in ipairs(checkpointPads) do
+	pad.Touched:Connect(function(hit)
+		local character = hit:FindFirstAncestorOfClass("Model")
+		local player = character and Players:GetPlayerFromCharacter(character)
+		if not player then
+			return
+		end
+		local stage = pad:GetAttribute("Stage")
+		if typeof(stage) ~= "number" then
+			return
+		end
+		local current = stageOf[player] or 0
+		if stage ~= current + 1 then
+			return
+		end
+
+		stageOf[player] = stage
+		player:SetAttribute("Stage", stage)
+
+		if stage == #checkpointPads then
+			player:SetAttribute("Finished", true)
+			stageOf[player] = 0
+			player:SetAttribute("Stage", 0)
+		end
+	end)
+end
+
+for _, pad in ipairs(killPads) do
+	pad.Touched:Connect(function(hit)
+		local character = hit:FindFirstAncestorOfClass("Model")
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health > 0 then
+			humanoid:TakeDamage(100)
+		end
+	end)
+end
+
+-- Freedom: checkpoints only record progress (Stage attribute). They never
+-- move the player, never change the respawn point, and falling to the ground
+-- just lets you walk back and climb again. Death always respawns at the
+-- initial SpawnLocation.
+
+Players.PlayerRemoving:Connect(function(player)
+	stageOf[player] = nil
+	maxHeight[player] = nil
+	refreshBanner()
+end)
+
+local function makeTree(x, z)
+	local groundY = terrainHeight(x, z)
+	local scale = rng:NextNumber(0.85, 1.4)
+	local yaw = rng:NextNumber(0, math.pi * 2)
+	local pine = rng:NextNumber() < 0.45
+
+	local model = Instance.new("Model")
+	model.Name = "Tree"
+
+	local trunkHeight = (pine and 7 or 5) * scale
+	local trunkColor = trunkColors[rng:NextInteger(1, #trunkColors)]
+	makePart(
+		model,
+		Enum.PartType.Cylinder,
+		Vector3.new(trunkHeight, 1.1 * scale, 1.1 * scale),
+		CFrame.new(x, groundY + trunkHeight / 2 - 0.5, z)
+			* CFrame.Angles(0, yaw, 0)
+			* CFrame.Angles(0, 0, math.rad(90)),
+		trunkColor,
+		Enum.Material.Wood
+	)
+
+	local leafColor = leafColors[rng:NextInteger(1, #leafColors)]
+	local topY = groundY + trunkHeight - 0.5
+	if pine then
+		for i = 1, 3 do
+			local t = (i - 1) / 2
+			local radius = (3.4 - t * 1.8) * scale
+			makePart(
+				model,
+				Enum.PartType.Cylinder,
+				Vector3.new(2.6 * scale, radius * 2, radius * 2),
+				CFrame.new(x, topY + (i - 0.5) * 1.8 * scale, z)
+					* CFrame.Angles(0, yaw, 0)
+					* CFrame.Angles(0, 0, math.rad(90)),
+				leafColor,
+				Enum.Material.LeafyGrass
+			)
+		end
+	else
+		for i = 1, 3 do
+			local offset = Vector3.new(
+				rng:NextNumber(-1.2, 1.2) * scale,
+				rng:NextNumber(-0.4, 1.0) * scale,
+				rng:NextNumber(-1.2, 1.2) * scale
+			)
+			local size = Vector3.new(
+				rng:NextNumber(3.6, 5.2) * scale,
+				rng:NextNumber(3.0, 4.2) * scale,
+				rng:NextNumber(3.6, 5.2) * scale
+			)
+			makePart(
+				model,
+				Enum.PartType.Ball,
+				size,
+				CFrame.new(Vector3.new(x, topY + 1.4 * scale, z) + offset)
+					* CFrame.Angles(0, yaw, 0),
+				leafColor,
+				Enum.Material.LeafyGrass
+			)
+		end
+	end
+
+	model.Parent = forest
+end
+
+local placedTrees = {}
+local function tryPlaceTree()
+	local x = rng:NextNumber(-165, 165)
+	local z = rng:NextNumber(-165, 165)
+	if math.max(math.abs(x), math.abs(z)) < 22 then
+		return false
+	end
+	if terrainSlope(x, z) > 3 then
+		return false
+	end
+	if (Vector2.new(x, z) - Vector2.new(TOWER_CENTER.X, TOWER_CENTER.Z)).Magnitude < 20 then
+		return false
+	end
+	for _, pos in ipairs(placedTrees) do
+		if (Vector2.new(pos.X, pos.Z) - Vector2.new(x, z)).Magnitude < 7 then
+			return false
+		end
+	end
+	table.insert(placedTrees, Vector3.new(x, 0, z))
+	makeTree(x, z)
+	return true
+end
+
+local placed = 0
+local attempts = 0
+while placed < 160 and attempts < 1200 do
+	attempts += 1
+	if tryPlaceTree() then
+		placed += 1
+	end
+end
+
+-- Rocks and bushes ----------------------------------------------------------
+
+for _ = 1, 45 do
+	local x = rng:NextNumber(-165, 165)
+	local z = rng:NextNumber(-165, 165)
+	if math.max(math.abs(x), math.abs(z)) >= 20 then
+		local groundY = terrainHeight(x, z)
+		local s = rng:NextNumber(1.2, 3.2)
+		makePart(
+			forest,
+			Enum.PartType.Ball,
+			Vector3.new(s * rng:NextNumber(1, 1.6), s * 0.7, s),
+			CFrame.new(x, groundY + s * 0.15, z)
+				* CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0),
+			Color3.fromRGB(112, 112, 118),
+			Enum.Material.Slate
+		)
+	end
+end
+
+for _ = 1, 70 do
+	local x = rng:NextNumber(-165, 165)
+	local z = rng:NextNumber(-165, 165)
+	if math.max(math.abs(x), math.abs(z)) >= 19 then
+		local groundY = terrainHeight(x, z)
+		local s = rng:NextNumber(1.4, 2.6)
+		makePart(
+			forest,
+			Enum.PartType.Ball,
+			Vector3.new(s, s * 0.75, s),
+			CFrame.new(x, groundY + s * 0.3, z)
+				* CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0),
+			leafColors[rng:NextInteger(1, #leafColors)],
+			Enum.Material.LeafyGrass
+		)
+	end
+end
+
+forest.Parent = workspace
+]]></ProtectedString>
+			</Properties>
+		</Item>
+	</Item>
+	<Item class="StarterPlayer" referent="RBX4">
+		<Properties>
+			<string name="Name">StarterPlayer</string>
+		</Properties>
+		<Item class="StarterPlayerScripts" referent="RBX40">
+			<Properties>
+				<string name="Name">StarterPlayerScripts</string>
+			</Properties>
+			<Item class="LocalScript" referent="RBX41">
+				<Properties>
+					<string name="Name">MovementClient</string>
+					<ProtectedString name="Source"><![CDATA[--[[
+	Sprint & Slide movement kit
+	WASD = move, SHIFT = sprint, SPACE = jump, C = slide (while sprinting), CTRL/X = crouch
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local WALK_SPEED = 16
+local SPRINT_SPEED = 34
+local SLIDE_SPEED = SPRINT_SPEED
+local SLIDE_END_SPEED = 14
+local SLIDE_TIME = 0.8
+local SLIDE_COOLDOWN = 0.6
+local SLIDE_COST = 25
+local DRAIN_RATE = 24
+local REGEN_RATE = 20
+local MAX_STAMINA = 100
+local JUMP_POWER = 58
+local BASE_FOV = 70
+local EXHAUST_RECOVER = 40
+local EXHAUST_AT = 0.001
+
+local SLIDE_HIP_HEIGHT = 0.6
+local SLIDE_CAMERA_DROP = 1.2
+local SLIDE_WAIST_PITCH = 25
+local SLIDE_NECK_PITCH = -15
+local SLIDE_HIP_PITCH = 80
+local SLIDE_KNEE_PITCH = 20
+local SLIDE_ANKLE_PITCH = -40
+
+local CROUCH_SPEED = 8
+local CROUCH_SINK = 0.83
+local CROUCH_CAMERA_DROP = 0.6
+local CROUCH_WAIST_PITCH = -35
+local CROUCH_NECK_PITCH = 20
+local CROUCH_HIP_PITCH = 65
+local CROUCH_KNEE_PITCH = -60
+local CROUCH_ANKLE_PITCH = 10
+local CROUCH_WALK_ANIM_WEIGHT = 0.55
+local CROUCH_WALK_ANIM_SPEED = CROUCH_SPEED / WALK_SPEED
+local WALK_STEP_VOLUME = 0.45
+local WALK_STEP_PITCH = 1.0
+local SPRINT_STEP_VOLUME = 0.65
+local SPRINT_STEP_PITCH = 1.35
+local CROUCH_STEP_VOLUME = 0.18
+local CROUCH_STEP_PITCH = 0.7
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local humanoid
+local stamina = MAX_STAMINA
+local sprinting = false
+local sliding = false
+local slideTimer = 0
+local slideCooldown = 0
+local exhausted = false
+local crouching = false
+local baseHipHeight = 2
+
+local poseKind = nil
+local poseSample = nil
+local poseConnection = nil
+local clearActivePose
+local setActivePose
+
+local prevMoveMode = nil
+local crouchWasMoving = false
+local lastStepVolume = nil
+local lastStepPitch = nil
+local stepSound = nil
+local stepRayParams = nil
+local leftFootPart = nil
+local rightFootPart = nil
+local leftFootContact = false
+local rightFootContact = false
+local lastStepAt = -10
+local curStepVolume = 0
+local curStepPitch = 1
+local curStepEnabled = false
+
+local function pitch(degrees)
+	return CFrame.Angles(math.rad(degrees), 0, 0)
+end
+
+local CROUCH_SPECS = {
+	{ name = "Waist", cf = pitch(CROUCH_WAIST_PITCH) },
+	{ name = "Neck", cf = pitch(CROUCH_NECK_PITCH) },
+	{ name = "LeftHip", cf = pitch(CROUCH_HIP_PITCH) },
+	{ name = "RightHip", cf = pitch(CROUCH_HIP_PITCH) },
+	{ name = "LeftKnee", cf = pitch(CROUCH_KNEE_PITCH) },
+	{ name = "RightKnee", cf = pitch(CROUCH_KNEE_PITCH) },
+	{ name = "LeftAnkle", cf = pitch(CROUCH_ANKLE_PITCH) },
+	{ name = "RightAnkle", cf = pitch(CROUCH_ANKLE_PITCH) },
+}
+
+local SLIDE_SPECS = {
+	{ name = "Waist", cf = pitch(SLIDE_WAIST_PITCH) },
+	{ name = "Neck", cf = pitch(SLIDE_NECK_PITCH) },
+	{ name = "LeftHip", cf = pitch(SLIDE_HIP_PITCH) },
+	{ name = "RightHip", cf = pitch(SLIDE_HIP_PITCH) },
+	{ name = "LeftKnee", cf = pitch(SLIDE_KNEE_PITCH) },
+	{ name = "RightKnee", cf = pitch(SLIDE_KNEE_PITCH) },
+	{ name = "LeftAnkle", cf = pitch(SLIDE_ANKLE_PITCH) },
+	{ name = "RightAnkle", cf = pitch(SLIDE_ANKLE_PITCH) },
+}
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MovementHUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local panel = Instance.new("Frame")
+panel.Parent = gui
+panel.Position = UDim2.new(0, 24, 0, 24)
+panel.Size = UDim2.new(0, 236, 0, 186)
+panel.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+panel.BackgroundTransparency = 0.2
+panel.BorderSizePixel = 0
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 12)
+corner.Parent = panel
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(70, 80, 100)
+stroke.Transparency = 0.5
+stroke.Parent = panel
+
+local title = Instance.new("TextLabel")
+title.Parent = panel
+title.BackgroundTransparency = 1
+title.Position = UDim2.new(0, 14, 0, 12)
+title.Size = UDim2.new(1, -28, 0, 18)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Text = "MOVEMENT"
+
+local controls = Instance.new("TextLabel")
+controls.Parent = panel
+controls.BackgroundTransparency = 1
+controls.Position = UDim2.new(0, 14, 0, 38)
+controls.Size = UDim2.new(1, -28, 1, -50)
+controls.Font = Enum.Font.Code
+controls.TextSize = 15
+controls.LineHeight = 1.45
+controls.RichText = true
+controls.TextXAlignment = Enum.TextXAlignment.Left
+controls.TextYAlignment = Enum.TextYAlignment.Top
+controls.TextColor3 = Color3.fromRGB(225, 229, 238)
+controls.Text = table.concat({
+	'<font color="#7fd6ff">W A S D</font>    move',
+	'<font color="#7fd6ff">SHIFT</font>      sprint',
+	'<font color="#7fd6ff">SPACE</font>      jump',
+	'<font color="#7fd6ff">C</font>          slide (while sprinting)',
+	'<font color="#7fd6ff">CTRL/X</font>     crouch',
+}, "\n")
+
+local staminaLabel = Instance.new("TextLabel")
+staminaLabel.Parent = gui
+staminaLabel.AnchorPoint = Vector2.new(0.5, 1)
+staminaLabel.Position = UDim2.new(0.5, 0, 1, -64)
+staminaLabel.Size = UDim2.new(0, 420, 0, 16)
+staminaLabel.BackgroundTransparency = 1
+staminaLabel.Font = Enum.Font.Code
+staminaLabel.TextSize = 13
+staminaLabel.TextColor3 = Color3.fromRGB(205, 210, 220)
+staminaLabel.TextXAlignment = Enum.TextXAlignment.Left
+staminaLabel.Text = "STAMINA"
+
+local barBack = Instance.new("Frame")
+barBack.Parent = gui
+barBack.AnchorPoint = Vector2.new(0.5, 1)
+barBack.Position = UDim2.new(0.5, 0, 1, -40)
+barBack.Size = UDim2.new(0, 420, 0, 14)
+barBack.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+barBack.BorderSizePixel = 0
+
+local barCorner = Instance.new("UICorner")
+barCorner.CornerRadius = UDim.new(0, 7)
+barCorner.Parent = barBack
+
+local barFill = Instance.new("Frame")
+barFill.Parent = barBack
+barFill.Size = UDim2.fromScale(1, 1)
+barFill.BackgroundColor3 = Color3.fromRGB(90, 200, 120)
+barFill.BorderSizePixel = 0
+
+local fillCorner = Instance.new("UICorner")
+fillCorner.CornerRadius = UDim.new(0, 7)
+fillCorner.Parent = barFill
+
+local function updateHud()
+	local pct = math.clamp(stamina / MAX_STAMINA, 0, 1)
+	barFill.Size = UDim2.fromScale(pct, 1)
+	if pct > 0.55 then
+		barFill.BackgroundColor3 = Color3.fromRGB(90, 200, 120)
+	elseif pct > 0.25 then
+		barFill.BackgroundColor3 = Color3.fromRGB(230, 190, 70)
+	else
+		barFill.BackgroundColor3 = Color3.fromRGB(220, 80, 80)
+	end
+end
+
+local function onCharacter(char)
+	humanoid = char:WaitForChild("Humanoid")
+	humanoid.UseJumpPower = true
+	humanoid.JumpPower = JUMP_POWER
+	humanoid.WalkSpeed = WALK_SPEED
+	baseHipHeight = humanoid.HipHeight
+	sliding = false
+	sprinting = false
+	crouching = false
+	slideTimer = 0
+	slideCooldown = 0
+	prevMoveMode = nil
+	crouchWasMoving = false
+	lastStepVolume = nil
+	lastStepPitch = nil
+	leftFootContact = false
+	rightFootContact = false
+	lastStepAt = -10
+	curStepEnabled = false
+	leftFootPart = char:FindFirstChild("LeftFoot", true)
+	rightFootPart = char:FindFirstChild("RightFoot", true)
+
+	local rootPart = char:FindFirstChild("HumanoidRootPart")
+	if rootPart then
+		stepSound = Instance.new("Sound")
+		stepSound.Name = "StepSound"
+		stepSound.SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3"
+		stepSound.Volume = WALK_STEP_VOLUME
+		stepSound.PlaybackSpeed = WALK_STEP_PITCH
+		stepSound.Looped = false
+		stepSound.RollOffMaxDistance = 60
+		stepSound.Parent = rootPart
+	end
+
+	if RaycastParams then
+		stepRayParams = RaycastParams.new()
+		stepRayParams.FilterType = Enum.RaycastFilterType.Exclude
+		stepRayParams.FilterDescendantsInstances = { char }
+	end
+
+	if clearActivePose then
+		clearActivePose()
+	end
+
+	if workspace.CurrentCamera then
+		camera = workspace.CurrentCamera
+		camera.FieldOfView = BASE_FOV
+	end
+end
+
+if player.Character then
+	task.spawn(onCharacter, player.Character)
+end
+player.CharacterAdded:Connect(onCharacter)
+
+-- Animation ----------------------------------------------------------------
+
+local BASE_RUN_ANIM_SPEED = 1
+local SPRINT_RUN_ANIM_SPEED = 1.6
+local dust = nil
+
+local function makeDust()
+	local char = humanoid and humanoid.Parent
+	local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+	if not rootPart then
+		return nil
+	end
+
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "SlideDust"
+	attachment.Position = Vector3.new(0, -2.4, 0)
+	attachment.Parent = rootPart
+
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = "SlideDust"
+	emitter.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	emitter.Rate = 110
+	emitter.Lifetime = NumberRange.new(0.35, 0.6)
+	emitter.Speed = NumberRange.new(5, 10)
+	emitter.SpreadAngle = Vector2.new(40, 180)
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 2.5),
+		NumberSequenceKeypoint.new(1, 8),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	emitter.Color = ColorSequence.new(Color3.fromRGB(200, 190, 170))
+	emitter.Enabled = false
+	emitter.Parent = attachment
+
+	return emitter
+end
+
+local function eachMoveTrack(callback)
+	local char = humanoid and humanoid.Parent
+	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+	if not animator and char then
+		animator = char:FindFirstChildOfClass("Animator")
+	end
+	if not animator then
+		return
+	end
+
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+		local anim = track.Animation
+		local name = anim and anim.Name or ""
+		if name == "RunAnim" or name == "WalkAnim" then
+			callback(track, name)
+		end
+	end
+end
+
+local function setMoveTrackWeight(weight, fadeTime)
+	eachMoveTrack(function(track)
+		track:AdjustWeight(weight, fadeTime)
+	end)
+end
+
+local function setMoveTracks(weight, speed, fadeTime)
+	eachMoveTrack(function(track)
+		track:AdjustWeight(weight, fadeTime or 0.1)
+		track:AdjustSpeed(speed)
+	end)
+end
+
+local function silenceRunningSound()
+	if lastStepVolume == 0 then
+		return
+	end
+	lastStepVolume = 0
+
+	local rootPart = humanoid and humanoid.RootPart
+	local sound = rootPart and rootPart:FindFirstChild("Running")
+	if sound then
+		sound.Volume = 0
+	end
+end
+
+local function playStepSound()
+	if not stepSound then
+		return
+	end
+	stepSound.Volume = curStepVolume
+	stepSound.PlaybackSpeed = curStepPitch
+	if stepSound.Stop then
+		stepSound:Stop()
+	end
+	if stepSound.Play then
+		stepSound:Play()
+	end
+end
+
+local function updateFootSteps()
+	if not stepRayParams or not workspace.Raycast then
+		return
+	end
+
+	if not curStepEnabled and stepSound and stepSound.IsPlaying and stepSound.Stop then
+		stepSound:Stop(0.03)
+	end
+
+	local now = os.clock()
+	local function checkFoot(foot, wasContact)
+		if not foot then
+			return wasContact
+		end
+		local pos = foot.Position
+		local hit = workspace:Raycast(
+			Vector3.new(pos.X, pos.Y + 1.5, pos.Z),
+			Vector3.new(0, -4, 0),
+			stepRayParams
+		)
+		local groundY = hit and hit.Position.Y or (pos.Y - 0.42)
+		local contact = (pos.Y - 0.42) <= groundY + 0.18
+		if contact and not wasContact and curStepEnabled and now - lastStepAt > 0.12 then
+			lastStepAt = now
+			playStepSound()
+		end
+		return contact
+	end
+
+	leftFootContact = checkFoot(leftFootPart, leftFootContact)
+	rightFootContact = checkFoot(rightFootPart, rightFootContact)
+end
+
+local function setCrouchMoveTracks(moving)
+	eachMoveTrack(function(track)
+		if moving then
+			track:AdjustWeight(CROUCH_WALK_ANIM_WEIGHT, 0.08)
+			track:AdjustSpeed(CROUCH_WALK_ANIM_SPEED)
+		elseif crouchWasMoving then
+			-- Fade gait out once on the stop transition instead of snapping
+			-- the legs from mid-stride to the static squat in one frame. Stop
+			-- at epsilon weight, never exactly 0: zero-weight tracks drop out
+			-- of GetPlayingAnimationTracks() and cannot be restored if key
+			-- mashing flickers moving on/off.
+			track:AdjustWeight(0.001, 0.18)
+		end
+	end)
+	crouchWasMoving = moving
+end
+
+-- Pose ---------------------------------------------------------------------
+-- R15 rigs can use either Motor6D joints or AnimationConstraint joints. A
+-- Motor6D is posed once through C0 and restored on clear; an
+-- AnimationConstraint is driven every PreSimulation by composing a Transform
+-- on top of whatever the Animator evaluated, then reset to identity on clear.
+
+local function resetPoseJoints(sample)
+	for _, entry in ipairs(sample.joints) do
+		if entry.joint.Parent then
+			entry.joint.Transform = CFrame.new()
+		end
+	end
+	for _, entry in ipairs(sample.motors) do
+		if entry.motor.Parent then
+			entry.motor.C0 = entry.c0
+		end
+	end
+end
+
+clearActivePose = function()
+	if poseConnection then
+		poseConnection:Disconnect()
+		poseConnection = nil
+	end
+	if poseSample then
+		resetPoseJoints(poseSample)
+	end
+	poseSample = nil
+	poseKind = nil
+end
+
+setActivePose = function(kind, specs)
+	if poseKind == kind then
+		return
+	end
+	clearActivePose()
+
+	local char = humanoid and humanoid.Parent
+	if not char then
+		return
+	end
+
+	local joints = {}
+	local motors = {}
+	for _, spec in ipairs(specs) do
+		local joint = char:FindFirstChild(spec.name, true)
+		if joint then
+			if joint:IsA("AnimationConstraint") then
+				table.insert(joints, { joint = joint, cf = spec.cf })
+			elseif joint:IsA("Motor6D") then
+				table.insert(motors, { motor = joint, c0 = joint.C0, cf = spec.cf })
+			end
+		end
+	end
+
+	for _, entry in ipairs(motors) do
+		entry.motor.C0 = entry.motor.C0 * entry.cf
+	end
+
+	poseSample = { joints = joints, motors = motors }
+	poseKind = kind
+
+	if #joints > 0 and RunService.PreSimulation then
+		poseConnection = RunService.PreSimulation:Connect(function()
+			local sample = poseSample
+			if not sample then
+				return
+			end
+			local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+			if animator and animator.EvaluationThrottled then
+				return
+			end
+			for _, entry in ipairs(sample.joints) do
+				if entry.joint.Parent then
+					entry.joint.Transform = entry.cf * entry.joint.Transform
+				end
+			end
+		end)
+	end
+end
+
+-- Slide lifecycle ----------------------------------------------------------
+
+local function endSlide()
+	sliding = false
+	if dust then
+		dust.Enabled = false
+	end
+	if humanoid then
+		humanoid.JumpPower = JUMP_POWER
+		if humanoid.SetStateEnabled then
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+		end
+		humanoid.WalkSpeed = crouching and CROUCH_SPEED or (sprinting and SPRINT_SPEED or WALK_SPEED)
+	end
+end
+
+local function trySlide()
+	if sliding or slideCooldown > 0 or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	if not sprinting or crouching then
+		return
+	end
+	if stamina < SLIDE_COST then
+		return
+	end
+	if humanoid.MoveDirection.Magnitude < 0.1 then
+		return
+	end
+	if humanoid.FloorMaterial == Enum.Material.Air then
+		return
+	end
+
+	sliding = true
+	sprinting = false
+	slideTimer = SLIDE_TIME
+	slideCooldown = SLIDE_TIME + SLIDE_COOLDOWN
+	stamina = math.max(0, stamina - SLIDE_COST)
+
+	humanoid.WalkSpeed = SLIDE_SPEED
+	humanoid.HipHeight = SLIDE_HIP_HEIGHT
+	humanoid.JumpPower = 0
+	if humanoid.SetStateEnabled then
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+	end
+	setActivePose("slide", SLIDE_SPECS)
+	setMoveTrackWeight(0.001, 0)
+
+	if not dust or not dust.Parent then
+		dust = makeDust()
+	end
+	if dust then
+		dust.Enabled = true
+	end
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.C then
+		trySlide()
+	end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	if workspace.CurrentCamera then
+		camera = workspace.CurrentCamera
+	end
+	if not humanoid or not camera then
+		return
+	end
+	if humanoid.Health <= 0 then
+		if sliding then
+			endSlide()
+		end
+		return
+	end
+
+	local moving = humanoid.MoveDirection.Magnitude > 0.1
+	local shiftDown = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+		or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+	-- X is an alternate crouch key: in Studio, Ctrl+W/A/S/D are editor
+	-- shortcuts (Close/Select All/Save/Duplicate), so Ctrl+WASD may never
+	-- reach the game there. X avoids that conflict; Ctrl still works in
+	-- the published game.
+	local crouchHeld = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+		or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+		or UserInputService:IsKeyDown(Enum.KeyCode.X)
+
+	if stamina <= EXHAUST_AT then
+		exhausted = true
+	elseif stamina >= EXHAUST_RECOVER then
+		exhausted = false
+	end
+
+	if sliding then
+		slideTimer = slideTimer - dt
+		if slideTimer <= 0 then
+			endSlide()
+		end
+	else
+		crouching = crouchHeld and humanoid.FloorMaterial ~= Enum.Material.Air
+		sprinting = shiftDown and moving and not exhausted and not crouching
+		if sprinting then
+			stamina = math.max(0, stamina - DRAIN_RATE * dt)
+		else
+			stamina = math.min(MAX_STAMINA, stamina + REGEN_RATE * dt)
+		end
+	end
+
+	slideCooldown = math.max(0, slideCooldown - dt)
+
+	local moveMode = "idle"
+	if sliding then
+		moveMode = "slide"
+	elseif crouching then
+		moveMode = "crouch"
+	elseif sprinting then
+		moveMode = "sprint"
+	elseif moving then
+		moveMode = "walk"
+	end
+	local moveModeChanged = moveMode ~= prevMoveMode
+	prevMoveMode = moveMode
+
+	if sliding then
+		local progress = math.clamp(slideTimer / SLIDE_TIME, 0, 1)
+		humanoid.WalkSpeed = SLIDE_END_SPEED + (SLIDE_SPEED - SLIDE_END_SPEED) * progress
+		setMoveTrackWeight(0.001, 0)
+	elseif sprinting then
+		humanoid.WalkSpeed = SPRINT_SPEED
+		setMoveTracks(1, SPRINT_RUN_ANIM_SPEED, 0.1)
+	elseif crouching then
+		humanoid.WalkSpeed = CROUCH_SPEED
+		setCrouchMoveTracks(moving)
+	else
+		humanoid.WalkSpeed = WALK_SPEED
+		if moving then
+			setMoveTracks(1, BASE_RUN_ANIM_SPEED, 0.1)
+		elseif moveModeChanged then
+			setMoveTrackWeight(0.001, 0)
+		end
+	end
+
+	curStepEnabled = false
+	if sliding then
+		-- No footsteps while sliding.
+	elseif crouching then
+		if moving then
+			curStepEnabled = true
+			curStepVolume = CROUCH_STEP_VOLUME
+			curStepPitch = CROUCH_STEP_PITCH
+		end
+	elseif sprinting then
+		curStepEnabled = true
+		curStepVolume = SPRINT_STEP_VOLUME
+		curStepPitch = SPRINT_STEP_PITCH
+	elseif moving then
+		curStepEnabled = true
+		curStepVolume = WALK_STEP_VOLUME
+		curStepPitch = WALK_STEP_PITCH
+	end
+	silenceRunningSound()
+	updateFootSteps()
+
+	local targetHip = baseHipHeight
+	if sliding then
+		targetHip = SLIDE_HIP_HEIGHT
+	elseif crouching then
+		targetHip = baseHipHeight - CROUCH_SINK
+	end
+	if math.abs(humanoid.HipHeight - targetHip) > 0.001 then
+		humanoid.HipHeight = targetHip
+	end
+
+	if sliding then
+		setActivePose("slide", SLIDE_SPECS)
+	elseif crouching then
+		setActivePose("crouch", CROUCH_SPECS)
+	else
+		clearActivePose()
+	end
+
+	local targetOffset = Vector3.zero
+	if sliding then
+		targetOffset = Vector3.new(0, -SLIDE_CAMERA_DROP, 0)
+	elseif crouching then
+		targetOffset = Vector3.new(0, -CROUCH_CAMERA_DROP, 0)
+	end
+	humanoid.CameraOffset = humanoid.CameraOffset:Lerp(targetOffset, math.min(1, dt * 12))
+
+	local targetFov = BASE_FOV + (sliding and 18 or (sprinting and 8 or 0))
+	camera.FieldOfView = camera.FieldOfView + (targetFov - camera.FieldOfView) * math.min(1, dt * 8)
+
+	updateHud()
+end)
+]]></ProtectedString>
+				</Properties>
+			</Item>
+		</Item>
+	</Item>
+	<Item class="StarterGui" referent="RBX5">
+		<Properties>
+			<string name="Name">StarterGui</string>
+		</Properties>
+	</Item>
+	<Item class="Players" referent="RBX6">
+		<Properties>
+			<string name="Name">Players</string>
+		</Properties>
+	</Item>
+	<Item class="SoundService" referent="RBX7">
+		<Properties>
+			<string name="Name">SoundService</string>
+		</Properties>
+	</Item>
+</roblox>

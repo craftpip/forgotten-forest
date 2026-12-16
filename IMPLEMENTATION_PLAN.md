@@ -1,0 +1,129 @@
+# IMPLEMENTATION_PLAN.md — The Forgotten Forest checklist
+
+Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the source of truth for numbers; this file is the execution checklist. One phase at a time; run TEST_PLAN.md regression after each phase; update PROGRESS.md as you go.
+
+## Phase 0 — Duplicate and inspect (DONE 2026-12-16)
+
+- [x] Read destination specs completely (AGENTS.md, MASTER_PLAN.md, BALANCING.md)
+- [x] Inspect original project read-only: structure, both Lua sources, build.py, headless test, git history, sandbox environment
+- [x] Copy game files (src/, tests/) verbatim; build.py with isolation edits; source AGENTS.md → reference/; specs preserved byte-identical
+- [x] Exclude: .git history/remote, lock files, caches, source skills/ library (not a dependency)
+- [x] Isolation audit: no PlaceId/UniverseId/DataStore/remotes/asset IDs/absolute paths/symlinks; local-file place only
+- [x] New local git repo + baseline commit (no remote)
+- [x] Verify: headless suite ALL CHECKS PASSED; build succeeds (byte-identical place XML); Studio playtest walk/sprint/crouch/slide sequence OK, no console errors
+- [x] Docs: PROGRESS / ARCHITECTURE / CHANGELOG / KNOWN_ISSUES / TEST_PLAN / this checklist
+
+## Phase 1 — Technical architecture
+
+- [ ] Extend build.py to embed new files; add `ReplicatedStorage/Shared/Config` (mirror BALANCING.md: 180/15/90/15 cycle, campaign formula caps) + Types placeholder
+- [ ] Server bootstrap + GameRunService skeleton with run state machine (Initializing → GeneratingWorld → WaitingForPlayers → Daytime → Sunset → Nighttime → Dawn → NextDay/Victory/Defeat), double-transition guards
+- [ ] Remotes folder + first validated remote pattern (type/range/state/distance checks, per-action rate limits) — prove with a harmless round-trip
+- [ ] Movement-state adapter: MovementClient publishes walk/sprint/crouch/slide/airborne + noise level (attributes); behaviour unchanged, headless suite still green
+- [ ] Split/rename plan: MapSetup → WorldGenerationService stub (keep terrain working); keep ClimbTower pools isolated for Phase 3 removal
+- [ ] Decision gate (user): Input Action System vs UserInputService polling; Character Controller Library / Server Authority evaluation — do not migrate without approval
+- [ ] Acceptance: 2-client Studio session sees consistent authoritative state
+
+## Phase 2 — Movement, camera, cross-platform input
+
+- [ ] Resolve KI-01/KI-02 definitions (dash vs slide; sprint-crouch) with user; implement chosen behaviour as adapter changes, regression suite updated first
+- [ ] CameraController: first/third-person toggle (V + touch + gamepad), sensitivity, FOV config, collision, smooth transitions, reduced-shake/bob options; correct crouch/dash behaviour in both modes
+- [ ] InputController: touch buttons (jump/sprint/crouch/dash/interact/attack) + gamepad bindings; hold/toggle options; PreferredInput-driven prompts (or InputActionSystem if approved in Phase 1)
+- [ ] Acceptance: all movement + both cameras on keyboard, touch, gamepad
+
+## Phase 3 — Procedural world generation
+
+- [ ] WorldGenerationService: server seed per run, separate RNG streams (terrain/biomes/landmarks/vegetation/resources/loot/encounters), generator version stored with seed
+- [ ] 1024×1024 prototype (expand later only after perf tests), 128-stud logical chunks, central campsite reserve, POI templates (cabin, camp, tower, cave…), zone allocation 1→6 layout
+- [ ] Validation: safe spawns, starter resources, reachable rescues, no overlaps/buried entrances, bounded retries + fallbacks; chunked generation with yields
+- [ ] Decide/remove ClimbTower + height scoreboard (KI-07); retire 340×340 fixed world; configure streaming separately from generation bookkeeping
+- [ ] Acceptance: seed determinism + 100-seed validation harness started
+
+## Phase 4 — Day/night + survival stats
+
+- [ ] TimeService: 180/15/90/15 (BALANCING.md), synced ClockTime/lighting/atmosphere/fog/audio, sunset warning, dev short-cycle mode
+- [ ] Server-authoritative health/hunger/stamina (+ exhaustion), starvation/fall rules; client HUD reads replicated values
+
+## Phase 5 — Interaction, items, inventory
+
+- [ ] InteractionService + ProximityPrompt/prompt validation server-side (pickup, harvest, doors, containers, fire fuel, stations, NPC, rescue, revive)
+- [ ] InventoryService: 5-slot hotbar, 8-slot backpack (upgradable), stacking, swap/drop/equip/eat, shared storage, quest items; stable item IDs, data-driven ItemDefinitions; no duplication/overflow
+
+## Phase 6 — Resources + campfire
+
+- [ ] ResourceService: node definitions (durability, tools, yields, visual states, respawn), chop/mine/gather/hunt/fuel
+- [ ] CampfireService: light/extinguish/refuel (fuel values/capacity), levels 1–6 radii 30→110, cooking hook, weather hooks, low-fuel warnings, protection rules server-side
+
+## Phase 7 — Wildlife + combat
+
+- [ ] AnimalService/AI states (idle/wander/patrol/investigate/chase/attack/flee/retreat/dead), PathfindingService with throttled repaths
+- [ ] CombatService: melee + ranged + utility (torch/flashlight/flares/traps), server-validated hits, cooldowns, stamina, ammo, armor, hit reactions, loot
+- [ ] Death flow: downed/revive/bleed-out, drop/retain rules, spectator, solo & team-wipe defeat, disconnect/reset exploit checks
+
+## Phase 8 — Horror + stealth (Hollow Stalker)
+
+- [ ] Perception system (distance/LoS/movement-state noise 0.25/1.0/2.0/3.0, light, concealment, recent noises → last-known position)
+- [ ] Stalker state machine (Dormant→Roaming→Observing→Investigating→Stalking→Pursuing→Attacking→Searching/Repelled) + EncounterService director (night, campaign, players, health, isolation, pacing)
+- [ ] Encounter catalogue (silhouettes, sounds, silence…) + fear meter (presentation-only effects, accessibility-safe); later monsters (Mimic/Burrower/Watcher/Wraith/Corrupted)
+
+## Phase 9 — Crafting + building
+
+- [ ] Data-driven recipes tiers 1–5, CraftingService validation (materials/station/unlocks/capacity)
+- [ ] BuildingService: preview/rotate/snap, server collision/distance/cost/health/repair/dismantle, campsite protection rules, build limit
+
+## Phase 10 — Food, cooking, farming, fishing
+
+- Foods + hunger/buffs, campfire/station cooking, farm plots (plant/water/grow/harvest), fishing zones/rods/catches.
+
+## Phase 11 — Exploration + progression
+
+- Lightweight map (fog of war, markers, compass, waypoints), weighted loot tables with guaranteed mandatory items, biomes 2–6 content.
+
+## Phase 12 — Rescues + story (4 survivors)
+
+- Clue → location → encounter → unlock → escort → confirm flow; NPC pathfinding/stuck recovery; survivor camp contributions; documents/radio/posters lore. All rescues guaranteed per world.
+
+## Phase 13 — Raids, dungeons, bosses
+
+- Original faction roles, budgeted camp raids with warnings, dungeon templates, multi-phase telegraphed bosses, multiplayer scaling by budget (not HP sponges).
+
+## Phase 14 — Weather + world events
+
+- Weather set (rain/storm/fog/wind/snow/heat) affecting visibility/fire/fuel/enemies/movement; event scheduler with cooldowns + mutual exclusion (drops, merchants, transmissions, migrations, anomalies, raids…).
+
+## Phase 15 — Trading + companions
+
+- Travelling merchants (rotating stock, server-validated trades, progression gates); taming/feeding/following/defending companions with caps + stuck recovery.
+
+## Phase 16 — 99-night campaign
+
+- Separate counters (physical nights, campaign day, rescues, unique beds, fire level, objectives, duration); advance = 1 + rescues + unique bed tiers (max 9, once per completed night, no skipped triggers); difficulty bands 1–5/6–15/16–30/31–50/51–75/76–98/99; victory endings + endless mode; hardcore after normal balancing.
+
+## Phase 17 — Classes + permanent progression
+
+- 9 classes (starting kit/passives/upgrades, completable free); permanent unlocks/XP/achievements/cosmetics/records kept separate from run inventory. No monetization without approval.
+
+## Phase 18 — Lobby + multiplayer sessions
+
+- Requires authorization + a published two-place experience. Lobby (party, difficulty, class, ready), TeleportService reserved servers with one run identity, MemoryStore only if cross-server coordination is needed; scaling by eligible player count; teleport/disconnect/rejoin/shutdown failure handling.
+
+## Phase 19 — Saving + persistence
+
+- ProfileData (classes/XP/achievements/cosmetics/settings/records) + RunData (seed/generator version, counters, fire, inventories, structures, storage, depleted nodes, loot, rescues, quests, companions) as compact serialized data; reconstruct from seed + modifications.
+- Autosave at dawn + objectives + periodic + clean exit/shutdown; DataStoreService with retries/budgets, UpdateAsync, session locking, dev/prod separation. Never enable Studio prod-data access without authorization.
+
+## Phase 20 — UI, sound, visual identity
+
+- Full HUD (health/hunger/stamina/day/cycle time/hotbar/prompts/objective/fire/status/raid warnings) + all menus (inventory/craft/map/build/merchant/class/party/settings/spectator/death/victory/stats), responsive + safe-area + gamepad/touch navigation.
+- Low-poly art pass, spatial audio (footsteps/wildlife/monster/fire/wind/thunder/gather/combat/anomalies) with non-audio redundancy; accessibility settings (sensitivity, shake/flash/bob reduction, volume, subtitles, UI scale, horror presentation); content-maturity questionnaire before release.
+
+## Phase 21 — Security + performance
+
+- Exploit battery (plan §21 list) with sprint-34/slide-aware movement validation; perf budgets (≥30 FPS low-end mobile, ≈60 PC, no generation stalls, stable memory); event-driven logic, throttled AI, spatial partitioning, pooling only where measured, streaming/LOD tuning, connection cleanup.
+
+## Phase 22 — Testing + release
+
+- Full suites from plan §22 (100+ seeds, 1/2/5-player, platform, survival, persistence); Studio-only dev tools (seed/regenerate/skip time/resources/spawn enemies/weather/raid/AI-state inspect/perf stats) disabled in published builds; private test publish only with authorization.
+
+## MVP vertical slice (plan §23 — target before breadth)
+
+Independent copy ✓ → movement ✓ → switchable camera · basic kb/touch/controller · one biome · campsite · day/night · health/hunger/stamina · inventory/hotbar · chop wood · basic food · campfire+fuel · one crafting station · one melee weapon · one hostile animal · one supernatural night creature · basic stealth · death/restart · shared state for multiple test clients · 5-night prototype campaign. No advanced biomes/classes/monetization/bosses/big crafting catalogs before this works.
