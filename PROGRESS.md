@@ -1,16 +1,22 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 0 complete)
+Last updated: 2026-12-16 (Phase 1 complete)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 0 — Project initialization and inspection: COMPLETE.**
-Awaiting instruction to begin Phase 1 (Technical architecture). No survival gameplay implemented yet, by design.
+**Phase 1 — Technical architecture: COMPLETE.**
+Next: Phase 2 (movement/camera/input) — needs user decisions on KI-01/KI-02 definitions and the input-system direction (see Next recommended task). No survival gameplay implemented yet, by design.
 
 ## Completed phases
 
+- [x] **Phase 1 — Technical architecture**
+  - `Shared/Config/RunConfig` mirrors BALANCING.md (cycle 180/15/90/15, campaign shape, max players 5, movement-noise table, remote names/min interval). `Shared/Utilities/Validate` + `RunStateMachine` are pure modules, headless-tested (`tests/phase1_test.lua`, 43 checks).
+  - `ServerBootstrap` ensures `Remotes.MovementState`, starts `MovementStateService` (validates type + allowlist, 0.05 s per-player rate limit, derives noise server-side, publishes `MovementState`/`MovementNoise` player attributes, cleans up on PlayerRemoving) and `GameRunService` (authoritative run state machine publishing `State`/`PhysicalNight`/`CampaignDay` on the ReplicatedStorage `GameRun` folder; `DevCycleScale` attribute for fast test cycles).
+  - `MovementClient` gained a guarded publish-only adapter (state strings on change + 0.5 s resend; no-op until the remote resolves; movement behaviour unchanged — existing 8-scenario suite still passes verbatim).
+  - `build.py` generalized to embed the new modules/services/remote.
+  - Verified in Studio (see Test results). One Phase 1 acceptance item is partial: a true multi-client session was not run (MCP playtest is single-client); server↔client replication and spoof/rate-limit rejection were verified directly. Tracked as KI-11.
 - [x] **Phase 0 — Duplicate and inspect the existing game**
   - Read `AGENTS.md`, `MASTER_PLAN.md` (2095 lines, complete) and `BALANCING.md` in the destination.
   - Inspected the original project at `/home/boniface/Documents/roblox-games/sprint-slide/` read-only (structure, all source, build, tests, git history, assets).
@@ -31,7 +37,7 @@ Awaiting instruction to begin Phase 1 (Technical architecture). No survival game
 
 ## Features in progress
 
-- None. Phase 0 stopped as instructed; Phase 1 not started.
+- None. Phase 1 complete; Phase 2 not started (decision gates first).
 
 ## Pending features
 
@@ -39,7 +45,7 @@ All of Phases 1–22 in MASTER_PLAN.md. See IMPLEMENTATION_PLAN.md for the full 
 
 ## Blocked features
 
-- None for Phase 1 planning/work in this copy.
+- None for Phase 2 work in this copy, but two design/input decisions are needed from the user (KI-01 dash-vs-slide definition, KI-02 sprint-crouch definition, and keep-UserInputService vs Input Action System). See Next task.
 - Note: live multiplayer teleport/lobby testing (Phase 18) and any publishing require a separately authorized published experience — not a Phase 0/1 blocker.
 
 ## Test results (Phase 0)
@@ -59,13 +65,30 @@ All of Phases 1–22 in MASTER_PLAN.md. See IMPLEMENTATION_PLAN.md for the full 
 
 Distinguish clearly: headless = static/logic verification against a mocked Roblox API; Studio = actual engine playtest of this copy. Touch/gamepad movement has **not** been tested on real devices (see TEST_PLAN.md).
 
+### Phase 1 results (2026-12-16)
+
+| Test | Method | Result |
+|---|---|---|
+| Phase 1 headless (`tests/phase1_test.lua`) | `lua5.4 tests/phase1_test.lua` | **ALL CHECKS PASSED** (43 checks: config==BALANCING, Validate incl. NaN/inf/type rejection, state machine incl. illegal/skipped/self transitions) |
+| Movement regression | `lua5.4 tests/logic_test.lua` (unchanged) | **ALL CHECKS PASSED** with adapter added |
+| Build | `python3 build.py` | All 8 sources embedded verbatim; XML parses |
+| Studio Edit tree | MCP | Shared/Config/Utilities, Remotes.MovementState, Services/*, ServerBootstrap present |
+| Studio Play: bootstrap + run state | MCP playtest | Console: only `[ForgottenForest] ServerBootstrap ready…`; `GameRun.State=Daytime` after world+player wait, PhysicalNight 0, CampaignDay 1 |
+| Movement replication | Keyboard holds, attributes sampled on client **and** server | idle/0 at spawn; walk/1 and airborne/1 while moving; crouch/0.25 (WalkSpeed 8, HipHeight 1.168) — server-derived noise |
+| Spoof rejection | Client fired `MovementState` with `"flying"`, `12345`, table, `true` | All dropped silently; server attribute unchanged by invalid fires (a following valid `"sprint"` fire with extra args was accepted as sprint/2 — extra args ignored, noise not client-trusted) |
+| Rate limit | Back-to-back valid `walk` then `crouch` fires | Server kept `walk`/1 — instant second report dropped (<0.05 s) |
+| Dev fast cycle | Server set `GameRun.DevCycleScale=0.01` | ~4 physical nights completed in seconds (Nighttime reached, PhysicalNight incremented, CampaignDay still 1 by design — Phase 16 owns advancement); no illegal-transition warnings |
+| Final-build sanity (after adapter resend tweak + rebuild) | Fresh Studio playtest | Daytime, crouch/0.25 sampled live; console clean |
+| Multi-client (2-player) session | — | **Not run** — MCP playtest is single-client. Replication verified client↔server directly instead (KI-11) |
+
 ## Known issues
 
 See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source behaviour for "sprint-crouch"/"sprint-dash" (KI-01/KI-02); stamina and speeds are client-local only (KI-04); no first-person toggle code yet (KI-03); climb-tower prototype content needs a Phase 3 keep/remove decision (KI-07).
 
 ## Next recommended task
 
-**Phase 1 — Technical architecture** (awaiting go-ahead):
-1. Add the Phase 1 hierarchy around the untouched movement scripts (Shared/Config mirroring BALANCING.md, Remotes folder, ServerScriptService bootstrap/services skeleton, StarterPlayerScripts controllers) — exact file list in IMPLEMENTATION_PLAN.md.
-2. Expose movement state (walk/sprint/crouch/slide/airborne + noise level) from `MovementClient` via attributes/adapter without changing its behaviour; keep the headless suite green.
-3. Decide (with user) the input direction: keep `UserInputService` polling vs. migrate to the Input Action System (needs `Workspace.PlayerScriptsUseInputActionSystem = Enabled`, a user setting), and whether to evaluate Roblox's Character Controller Library / Server Authority — both replace parts of the inherited movement approach, so they are approval gates, not Phase 1 defaults.
+**Phase 2 — Movement, camera and cross-platform controls** (awaiting go-ahead + decisions):
+1. Decisions needed: (a) dash vs slide — keep slide-only or add distinct dash (KI-01); (b) sprint-crouch definition (KI-02); (c) input direction — keep `UserInputService` polling vs migrate to Input Action System (needs user-set `Workspace.PlayerScriptsUseInputActionSystem = Enabled`), and whether to even evaluate Character Controller Library / Server Authority (both replace inherited movement tech — approval gates).
+2. CameraController: switchable first/third person (V + touch + gamepad), sensitivity/FOV config, collision, reduced shake/bob options.
+3. Touch + gamepad bindings for sprint/crouch/dash/interact; hold/toggle options; device-specific prompts.
+4. Close KI-11: run a true 2-client Studio session (Test tab) to confirm shared run/movement state across clients.

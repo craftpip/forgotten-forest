@@ -5,7 +5,8 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 ## Standard pre-build checks (every change)
 
 1. `lua5.4 tests/logic_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
-2. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+2. `lua5.4 tests/phase1_test.lua` → must end with `ALL CHECKS PASSED`, exit 0 (add one suite per phase for new pure modules).
+3. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
 3. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
@@ -62,3 +63,7 @@ Keyboard/mouse, touchscreen (Studio device simulator + real phone where availabl
 ## Phase 0 results (2026-12-16)
 
 All Phase 0 checks in PROGRESS.md passed. Untested at Phase 0 (by design, not oversights): touch/gamepad controls, multiplayer beyond single-client Play (server script did generate the world alone), first-person mode (does not exist yet), persistence (does not exist yet), performance on mobile hardware.
+
+## Phase 1 results (2026-12-16)
+
+See the Phase 1 table in PROGRESS.md. Summary: `phase1_test.lua` 43/43 headless checks pass; movement regression suite unchanged and green; Studio verified bootstrap, run-state progression to Daytime, movement-attribute replication (idle/walk/airborne/crouch with server-derived noise), rejection of invalid remote args (`"flying"`, number, table, boolean), rate-limiting of back-to-back reports, and fast dev cycles via `DevCycleScale=0.01` (multiple physical nights, no illegal-transition warnings). **Not yet verified:** simultaneous 2-client session (KI-11) — scheduled for Phase 2.

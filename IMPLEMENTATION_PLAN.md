@@ -13,15 +13,15 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] Verify: headless suite ALL CHECKS PASSED; build succeeds (byte-identical place XML); Studio playtest walk/sprint/crouch/slide sequence OK, no console errors
 - [x] Docs: PROGRESS / ARCHITECTURE / CHANGELOG / KNOWN_ISSUES / TEST_PLAN / this checklist
 
-## Phase 1 — Technical architecture
+## Phase 1 — Technical architecture (DONE 2026-12-16, one item partial)
 
-- [ ] Extend build.py to embed new files; add `ReplicatedStorage/Shared/Config` (mirror BALANCING.md: 180/15/90/15 cycle, campaign formula caps) + Types placeholder
-- [ ] Server bootstrap + GameRunService skeleton with run state machine (Initializing → GeneratingWorld → WaitingForPlayers → Daytime → Sunset → Nighttime → Dawn → NextDay/Victory/Defeat), double-transition guards
-- [ ] Remotes folder + first validated remote pattern (type/range/state/distance checks, per-action rate limits) — prove with a harmless round-trip
-- [ ] Movement-state adapter: MovementClient publishes walk/sprint/crouch/slide/airborne + noise level (attributes); behaviour unchanged, headless suite still green
-- [ ] Split/rename plan: MapSetup → WorldGenerationService stub (keep terrain working); keep ClimbTower pools isolated for Phase 3 removal
-- [ ] Decision gate (user): Input Action System vs UserInputService polling; Character Controller Library / Server Authority evaluation — do not migrate without approval
-- [ ] Acceptance: 2-client Studio session sees consistent authoritative state
+- [x] Extend build.py to embed new files; add `ReplicatedStorage/Shared/Config` (mirrors BALANCING.md: 180/15/90/15 cycle, campaign caps) + pure `Validate`/`RunStateMachine` utilities (Types placeholder deferred — no typed surface needed yet)
+- [x] Server bootstrap + GameRunService with run state machine (Initializing → GeneratingWorld → WaitingForPlayers → Daytime → Sunset → Nighttime → Dawn → NextDay/Victory/Defeat…), double-transition guards, attributes published on `GameRun` folder
+- [x] Remotes folder + first validated remote (`MovementState`: type/allowlist validation, per-player rate limit, server-derived noise) — proven by legitimate round-trip plus spoof/rate tests in Studio
+- [x] Movement-state adapter: MovementClient publishes walk/sprint/crouch/slide/airborne/dead; server publishes state+noise attributes; behaviour unchanged, headless suite still green
+- [x] MapSetup left untouched and working (Forest folder now doubles as the world-ready signal); ClimbTower isolation/removal stays a Phase 3 task (KI-07)
+- [ ] Decision gate (user, carried into Phase 2): Input Action System vs UserInputService polling; Character Controller Library / Server Authority evaluation — do not migrate without approval
+- [~] Acceptance (partial): single-client Studio playtest verifies authoritative server state + replication; true 2-client session still to run (KI-11, Phase 2)
 
 ## Phase 2 — Movement, camera, cross-platform input
 

@@ -85,6 +85,55 @@ local function pitch(degrees)
 	return CFrame.Angles(math.rad(degrees), 0, 0)
 end
 
+-- Movement-state adapter (Phase 1): reports state *changes* to the
+-- server via Remotes.MovementState so server systems (stealth noise,
+-- survival) can read movement state. The server validates the state
+-- string, derives noise itself, and rate-limits; this client code only
+-- sends a plain string on change and can never break movement: remote
+-- resolution happens in a spawned thread, publishing is a no-op until
+-- the remote exists, and every send is pcall-wrapped.
+local movementRemote = nil
+local lastPublishedMovementState = nil
+local lastPublishedAt = 0
+local RESEND_INTERVAL = 0.5 -- self-heal if the server rate-limited a change
+
+local function publishMovementState(state)
+	if not movementRemote then
+		return
+	end
+	local now = os.clock()
+	if state == lastPublishedMovementState and now - lastPublishedAt < RESEND_INTERVAL then
+		return
+	end
+	local ok = pcall(function()
+		movementRemote:FireServer(state)
+	end)
+	if ok then
+		lastPublishedMovementState = state
+		lastPublishedAt = now
+	end
+end
+
+task.spawn(function()
+	for _ = 1, 20 do
+		local ok, remote = pcall(function()
+			local replicatedStorage = game:GetService("ReplicatedStorage")
+			local remotes = replicatedStorage:WaitForChild("Remotes", 2)
+			if not remotes then
+				return nil
+			end
+			return remotes:WaitForChild("MovementState", 2)
+		end)
+		if ok and remote then
+			movementRemote = remote
+			break
+		end
+		if task.wait then
+			task.wait(0.5)
+		end
+	end
+end)
+
 local CROUCH_SPECS = {
 	{ name = "Waist", cf = pitch(CROUCH_WAIST_PITCH) },
 	{ name = "Neck", cf = pitch(CROUCH_NECK_PITCH) },
@@ -569,6 +618,7 @@ RunService.RenderStepped:Connect(function(dt)
 		if sliding then
 			endSlide()
 		end
+		publishMovementState("dead")
 		return
 	end
 
@@ -618,6 +668,15 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	local moveModeChanged = moveMode ~= prevMoveMode
 	prevMoveMode = moveMode
+
+	-- Report the state the server should reason about: airborne
+	-- overrides the gait mode (death is handled above). Publishing is
+	-- change-only and a no-op until the server remote resolves.
+	local publishedState = moveMode
+	if humanoid.FloorMaterial == Enum.Material.Air then
+		publishedState = "airborne"
+	end
+	publishMovementState(publishedState)
 
 	if sliding then
 		local progress = math.clamp(slideTimer / SLIDE_TIME, 0, 1)

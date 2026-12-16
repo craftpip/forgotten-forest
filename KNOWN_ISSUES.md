@@ -24,12 +24,12 @@ Severity: Critical (blocks play/progress) · Major (feature wrong/missing vs. pl
 - **Detail:** The client only tweaks the default camera (`CameraOffset` drops, FOV 70/78/88). There is no camera-mode toggle key, sensitivity setting, or first-person clipping handling. Players can manually zoom with Roblox defaults, but the plan's switchable camera (§2.3, key `V` proposed) is unimplemented.
 - **Status:** Phase 2 work. Touch/gamepad camera is engine-default only and untested on hardware.
 
-## KI-04 — Movement state and stamina are client-local and invisible to the server
+## KI-04 — Movement state is now server-visible; stamina/speeds still client-local
 
-- **Severity:** Major (architecture, Phase 1)
-- **Detail:** `MovementClient` keeps stamina/sprint/slide/crouch in local variables and sets `WalkSpeed`/`JumpPower` on its own Humanoid. The server has no view of movement state, and survival stats (plan Phase 4 requires server-authoritative health/hunger/stamina) cannot be built on this as-is.
-- **Impact:** Enemy perception/noise (plan §8.3), stamina budgets, and movement anti-cheat all need a Phase 1 adapter: expose movement state read-only (attributes) and move authoritative survival budgets server-side, tolerating legitimate sprint 34 / slide speeds.
-- **Status:** Planned Phase 1 work; no code changed in Phase 0.
+- **Severity:** Major (architecture, Phase 4)
+- **Detail:** Phase 1 added the adapter: `MovementClient` reports state strings; `MovementStateService` validates, derives noise server-side, and publishes `MovementState`/`MovementNoise` attributes. But stamina still lives client-side and `WalkSpeed`/`JumpPower` are set by the client on its own Humanoid, and reported states are client-asserted (validated for shape/rate, not yet cross-checked against server-simulated movement).
+- **Impact:** Survival stats (plan Phase 4 requires server-authoritative health/hunger/stamina) still need server budgets; enemy perception must tolerate asserted states until Server Authority or server movement checks exist; anti-cheat must tolerate legitimate sprint 34 / slide speeds.
+- **Status:** Adapter done (Phase 1, verified). Server-authoritative stamina/survival budgets: Phase 4. Movement cross-checks: Phase 21 (or earlier if Server Authority is approved).
 
 ## KI-05 — Custom input is keyboard-only; touch and gamepad movement untested
 
@@ -59,6 +59,12 @@ Severity: Critical (blocks play/progress) · Major (feature wrong/missing vs. pl
 
 - **Severity:** Minor (fixed in this copy)
 - **Detail:** Source `AGENTS.md` claimed the build "asserts the output parses as XML"; the code only checked for CDATA terminators. This copy adds an `ElementTree.fromstring` check before writing (output byte-identical, verified).
+
+## KI-11 — Phase 1 multi-client acceptance only partially verified
+
+- **Severity:** Minor (test coverage; Phase 2 to close)
+- **Detail:** MASTER_PLAN Phase 1 acceptance asks for a local Studio server with multiple test clients sharing consistent authoritative state. Phase 1 verification used the MCP single-client playtest: server-side attributes were read on the Server datamodel and replication confirmed on the Client datamodel, and spoof/rate-limit cases were exercised — but two simultaneous clients were never in one session.
+- **Workaround/status:** Run a 2-client Studio Test-tab session in Phase 2 (also re-verifies `GameRun` state visibility from a second client). Do not claim Phase 1 multiplayer acceptance as fully verified until then.
 
 ## KI-10 — `ForgottenForest.rbxlx.lock` appears while Studio has the place open
 

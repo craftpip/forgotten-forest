@@ -1,5 +1,16 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 1: Technical architecture
+
+- Added `src/Shared/Config/RunConfig.lua` (ReplicatedStorage.Shared.Config): cycle lengths 180/15/90/15, campaign shape (base 1, +1/rescue, +1/bed tier, max 9, target 99), max players 5, movement-noise table (crouch 0.25 / walk 1 / sprint 2 / slide 3), remote names + movement-report min interval. Mirrors BALANCING.md; headless-tested.
+- Added pure shared utilities `Validate` (finite-number/string/allowlist checks; NaN/inf/type rejection) and `RunStateMachine` (legal-transition table, double-fire guard) with `tests/phase1_test.lua` (43 checks, lua5.4).
+- Added `ServerBootstrap.server.lua`: ensures `ReplicatedStorage.Remotes.MovementState`, starts services in order. `MapSetup` untouched.
+- Added `MovementStateService`: validates + rate-limits (0.05 s/player) client movement-state reports, derives noise server-side, publishes `MovementState`/`MovementNoise` Player attributes, cleans up on leave. Spoof/rate-limit behaviour verified in Studio.
+- Added `GameRunService`: authoritative run state machine (Initializing → GeneratingWorld → WaitingForPlayers → Daytime/Sunset/Nighttime/Dawn → NextDay loop), publishes `State`/`PhysicalNight`/`CampaignDay`/`DevCycleScale` on the ReplicatedStorage `GameRun` folder; world-ready waits for MapSetup's Forest (30 s fallback). `CampaignDay` advancement is Phase 16 (stays 1 for now).
+- `MovementClient`: added publish-only movement-state adapter (state string on change, 0.5 s resend, pcall-guarded, no-op until remote resolves). Behaviour unchanged; existing headless suite passes verbatim.
+- `build.py`: generalized to embed all Phase 1 modules/services + pre-create the MovementState RemoteEvent; existing scripts keep original names/places.
+- Verified: both headless suites pass; Studio playtest (bootstrap print only, Daytime reached, movement attributes replicate, invalid fires dropped, back-to-back reports rate-limited, DevCycleScale 0.01 fast-cycles nights). True 2-client session not yet run (KI-11).
+
 ## 2026-12-16 — Phase 0: Project initialization and inspection
 
 - Created this independent project as a copy of `/home/boniface/Documents/roblox-games/sprint-slide/` (read-only reference; verified unchanged after all work — SHA-256 identical for all files, original git tree clean).
