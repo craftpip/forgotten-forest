@@ -1,5 +1,14 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 3: Procedural world generation
+
+- Added `WorldGenerationService` (server): per-run seed (random, or `ReplicatedStorage.DevSettings.WorldSeedOverride` set in Edit for deterministic test worlds), `GeneratorVersion` stamped with the seed. 1024×1024 seeded terrain (`math.noise(x,z,seed)`, 8-stud columns, 16,384 fills, yielded chunks), flat campsite clearing (r≤26, blend→38), mountain rim beyond 420 studs.
+- Campsite: starter cabin, unlit fire pit (Phase 6 lights it), starter crates. Landmarks: 5 POIs (2 ruined cabins, abandoned camp, watchtower, supply cache) placed in the 110–420 ring with slope/separation checks. Vegetation from per-chunk deterministic RNG streams (`WorldGen.chunkStreamSeed`): ~610 trees, ~190 rocks, ~320 bushes per world observed.
+- Validation published on `Workspace.GeneratedWorld` attributes (`Ready`, `ValidationPassed`, `WorldSeed`, `GeneratorVersion`, POI/tree counts, campsite-flat and starter-tree checks). `GameRunService` world-ready signal moved from the old `Forest` folder to `GeneratedWorld.Ready` (180 s timeout).
+- Pure `Shared/Utilities/WorldGen` (stream seeds, campsite blend, placement helpers) + `RunConfig.WorldGen` + `tests/worldgen_test.lua`.
+- **Retired `MapSetup`** and with it the climb tower, checkpoints, kill pads, height scoreboard and the fixed 340×340 world (KI-07; recoverable from git history and the untouched source project). Spawn/underlay styling and daytime lighting moved into WorldGenerationService (fixed lighting until Phase 4).
+- Verified in Studio: same seed (424242) twice → identical landmark positions and tree count; random seeds → different layouts; validation passes; run reaches Daytime on the new world; console clean. 100-seed harness and mobile perf measurement remain pending (Phase 21/22).
+
 ## 2026-12-16 — Phase 2: Movement, camera, cross-platform controls (user decisions)
 
 - **Dash replaces slide (user decision):** removed the sprint-slide entirely — `C` key, hip-drop, slide pose, dust particles, gait fade. New upright dash on `Q` / gamepad R1 / touch DASH: while moving (walk or sprint), grounded, not crouched, stamina ≥ 25; speed 45 → 16 over 0.45 s, 0.6 s post-dash cooldown, jump disabled during burst, gait 1.9×, FOV +18. RunConfig noise key and server state renamed `slide` → `dash` (server now rejects `slide` reports).

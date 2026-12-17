@@ -12,8 +12,12 @@ Phase 1: the build now also embeds the shared/server modules:
   ReplicatedStorage.Remotes.MovementState          (RemoteEvent, empty)
   ServerScriptService.Services.GameRunService      (ModuleScript)
   ServerScriptService.Services.MovementStateService (ModuleScript)
+  ServerScriptService.Services.WorldGenerationService (ModuleScript, Phase 3)
   ServerScriptService.ServerBootstrap              (Script)
-MovementClient and MapSetup keep their original places/names.
+  ReplicatedStorage.DevSettings                    (Folder; optional
+                                                     WorldSeedOverride attribute)
+Phase 3 retired MapSetup (fixed world + climb tower + scoreboard);
+WorldGenerationService replaces it. MovementClient keeps its place/name.
 """
 
 import pathlib
@@ -31,12 +35,13 @@ def read_src(relpath):
 
 
 client_src = read_src("MovementClient.client.lua")
-server_src = read_src("MapSetup.server.lua")
 run_config_src = read_src("Shared/Config/RunConfig.lua")
 validate_src = read_src("Shared/Utilities/Validate.lua")
 run_state_machine_src = read_src("Shared/Utilities/RunStateMachine.lua")
+worldgen_util_src = read_src("Shared/Utilities/WorldGen.lua")
 game_run_src = read_src("Server/GameRunService.lua")
 movement_state_src = read_src("Server/MovementStateService.lua")
+world_gen_service_src = read_src("Server/WorldGenerationService.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -93,11 +98,11 @@ def plain_item(referent, class_name, name):
 
 
 workspace_children = (
-    # Safety net far below the runtime terrain (MapSetup generates the real
-    # ground); only seen if terrain generation every fails.
+    # Safety net far below the runtime terrain (WorldGenerationService
+    # generates the real ground); only seen if generation ever fails.
     part("RBX10", "Underlay", (400, 2, 400), (0, -5, 0))
-    # Square spawn box: flat 24x24 platform, top at y=2. Terrain outside is
-    # generated at runtime by MapSetup.server.lua and meets it at y=0.
+    # Square campsite spawn box: flat 24x24 platform, top at y=2. Terrain
+    # outside is generated at runtime and meets it at y=0 in the clearing.
     + part("RBX11", "SpawnLocation", (24, 2, 24), (0, 1, 0))
 )
 
@@ -109,23 +114,23 @@ shared_children = folder_item(
     "RBX23",
     "Utilities",
     script_item("RBX24", "ModuleScript", "Validate", validate_src)
-    + script_item("RBX25", "ModuleScript", "RunStateMachine", run_state_machine_src),
+    + script_item("RBX25", "ModuleScript", "RunStateMachine", run_state_machine_src)
+    + script_item("RBX28", "ModuleScript", "WorldGen", worldgen_util_src),
 )
 
-replicated_storage_children = folder_item("RBX20", "Shared", shared_children) + folder_item(
-    "RBX26", "Remotes", plain_item("RBX27", "RemoteEvent", "MovementState")
+replicated_storage_children = (
+    folder_item("RBX20", "Shared", shared_children)
+    + folder_item("RBX26", "Remotes", plain_item("RBX27", "RemoteEvent", "MovementState"))
+    + folder_item("RBX29", "DevSettings", "")
 )
 
-server_script_children = (
-    script_item("RBX30", "Script", "MapSetup", server_src)
-    + folder_item(
-        "RBX31",
-        "Services",
-        script_item("RBX32", "ModuleScript", "GameRunService", game_run_src)
-        + script_item("RBX33", "ModuleScript", "MovementStateService", movement_state_src),
-    )
-    + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
-)
+server_script_children = folder_item(
+    "RBX31",
+    "Services",
+    script_item("RBX32", "ModuleScript", "GameRunService", game_run_src)
+    + script_item("RBX33", "ModuleScript", "MovementStateService", movement_state_src)
+    + script_item("RBX35", "ModuleScript", "WorldGenerationService", world_gen_service_src),
+) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
 	<External>null</External>

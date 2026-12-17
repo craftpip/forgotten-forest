@@ -30,13 +30,13 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] Input: touch buttons (DASH/CROUCH/SPRINT/CAMERA) + gamepad bindings (R1/B/L3/D-pad Up) in code; touch DASH verified by synthetic click. [ ] Real touch/gamepad hardware test (KI-05) — still pending.
 - [~] Acceptance (partial): keyboard fully verified (headless + Studio); touch button verified synthetically; gamepad + real devices + 2-client session (KI-11) pending.
 
-## Phase 3 — Procedural world generation
+## Phase 3 — Procedural world generation (DONE 2026-12-16, perf/100-seed pending)
 
-- [ ] WorldGenerationService: server seed per run, separate RNG streams (terrain/biomes/landmarks/vegetation/resources/loot/encounters), generator version stored with seed
-- [ ] 1024×1024 prototype (expand later only after perf tests), 128-stud logical chunks, central campsite reserve, POI templates (cabin, camp, tower, cave…), zone allocation 1→6 layout
-- [ ] Validation: safe spawns, starter resources, reachable rescues, no overlaps/buried entrances, bounded retries + fallbacks; chunked generation with yields
-- [ ] Decide/remove ClimbTower + height scoreboard (KI-07); retire 340×340 fixed world; configure streaming separately from generation bookkeeping
-- [ ] Acceptance: seed determinism + 100-seed validation harness started
+- [x] WorldGenerationService: server seed per run (random, or `DevSettings.WorldSeedOverride` in Edit), separate RNG streams via `WorldGen.chunkStreamSeed` (landmarks/vegetation/resources/loot/encounters/terrain), `GeneratorVersion` stored with the seed on `GeneratedWorld`
+- [x] 1024×1024 prototype (STEP=8 terrain, 16,384 columns), 128-stud logical chunks (8×8), flat campsite reserve (radius 26, blend to 38), starter cabin + unlit fire pit + crates; POI templates: ruined cabin, abandoned camp, watchtower, supply cache (5 placed in the 110–420 ring). Zones 2–6 layout/content deferred to their phases (single-biome start, per plan)
+- [x] Validation published as attributes: campsite flat, POIs ≥4, starter trees ≥20 within 170 studs; bounded placement retries (200/POI with slope+separation checks); chunked generation with yields (~ready <30 s in Studio)
+- [x] ClimbTower + height scoreboard + old 340×340 world removed with MapSetup (KI-07 resolved, recoverable from git/original); `GameRunService` ready-signal moved to `GeneratedWorld.Ready`. Streaming configuration still default — tune with perf work (Phase 21)
+- [~] Acceptance (partial): same-seed reproducibility verified in Studio (identical landmark positions + tree count across two runs); different seeds verified different; **100-seed automated harness not yet run** (Phase 22) and no mobile perf measurement yet
 
 ## Phase 4 — Day/night + survival stats
 

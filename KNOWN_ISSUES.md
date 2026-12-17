@@ -37,17 +37,15 @@ Severity: Critical (blocks play/progress) · Major (feature wrong/missing vs. pl
 - **Detail:** During Phase 0 MCP playtesting, synthetic keyboard holds have >1 s tool latency. The 0.8 s slide window and jump airtime ended before state could be sampled (slide recovery and JumpPower verified instead). Persistent states (sprint held, crouch held) sampled correctly.
 - **Workaround:** Headless suite covers mid-slide/jump-power states deterministically; in Studio, verify transients via video capture or human play. Never report a transient as "verified in Studio" from a late sample.
 
-## KI-07 — Prototype climb-tower + height scoreboard conflicts with the survival design
+## KI-07 — RESOLVED (Phase 3): climb tower + scoreboard removed with MapSetup
 
-- **Severity:** Minor now, Major by Phase 3
-- **Detail:** `MapSetup.server.lua` builds a 64-object climb tower with sequential checkpoints, kill pads, a finish pad, `leaderstats.Height`, and a physical leaderboard banner. None of this exists in the master plan's campsite/procedural-forest design.
-- **Impact:** Phase 3 world generation must replace or remove it (terrain that Tower sits on is also only 340×340, with rim mountains that would block routes to outer zones).
-- **Status:** Kept verbatim for Phase 0 fidelity. Removal/replacement is a Phase 3 decision to surface to the user, not a silent Phase 0 edit.
+- **Severity:** was Minor→Major by Phase 3 — **resolved 2026-12-16**
+- **Resolution:** On the user's "continue" after Phase 2 (with this removal explicitly flagged in the Phase 2 report), Phase 3 retired `MapSetup.server.lua` entirely — climb tower, checkpoints, kill pads, height scoreboard and the old 340×340 fixed world are gone from the place. `WorldGenerationService` replaces it (seeded 1024×1024 world, campsite, landmarks, validation). The tower remains recoverable from this repo's git history (Phase 0 commit) and from the untouched original sprint-slide project if ever wanted back.
 
-## KI-08 — Fixed daytime lighting and runtime-only world (inherited sandbox behaviour)
+## KI-08 — Fixed daytime lighting remains; runtime-only world is now the generator
 
-- **Severity:** Info (Phase 3/4 work)
-- **Detail:** `Lighting.ClockTime` is pinned to 13.5 and terrain/forest only exist during Play, not in Edit. Both are correct for the source sandbox but must be replaced by the day/night TimeService (Phase 4) and the procedural generator (Phase 3). Edit-mode newcomers may think the place is "mostly empty" — it is not; press Play.
+- **Severity:** Info (Phase 4 work)
+- **Detail:** The procedural generator landed in Phase 3 (1024×1024, seeded), but `Lighting.ClockTime` is still pinned to 13.5 by `WorldGenerationService`, and the generated world only exists during Play, not in Edit. Phase 4's TimeService replaces the fixed lighting with the synced day/night cycle. Edit-mode newcomers may think the place is "mostly empty" — it is not; press Play. Use `DevSettings.WorldSeedOverride` for a deterministic test world.
 
 ## KI-09 — `build.py` in the source did not actually assert XML validity
 

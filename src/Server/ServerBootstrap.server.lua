@@ -1,8 +1,8 @@
 -- ServerBootstrap: single server entry point for Phase 1 architecture.
 -- Ensures the Remotes folder/remote exist (build.py also pre-creates
 -- them in the place file; this is the runtime guarantee), then starts
--- services in dependency order. MapSetup remains a standalone Script
--- and is untouched by this bootstrap.
+-- services in dependency order. Phase 3: WorldGenerationService
+-- replaces the retired MapSetup script.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -26,9 +26,11 @@ end
 
 local Services = ServerScriptService:WaitForChild("Services")
 local MovementStateService = require(Services:WaitForChild("MovementStateService"))
+local WorldGenerationService = require(Services:WaitForChild("WorldGenerationService"))
 local GameRunService = require(Services:WaitForChild("GameRunService"))
 
 MovementStateService.Init(movementRemote)
+WorldGenerationService.Start()
 GameRunService.Start()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, GameRunService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, WorldGenerationService, GameRunService)")

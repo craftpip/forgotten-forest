@@ -6,8 +6,9 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 
 1. `lua5.4 tests/logic_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 2. `lua5.4 tests/phase1_test.lua` → must end with `ALL CHECKS PASSED`, exit 0 (add one suite per phase for new pure modules).
-3. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
-3. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+3. `lua5.4 tests/worldgen_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
+4. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+5. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
 
@@ -16,7 +17,7 @@ Headless suite (`tests/logic_test.lua`, 8 scenarios) covers, in this copy (Phase
 1. Spawn defaults: WalkSpeed 16, JumpPower 58, HUD + step sound created.
 2. Idle: stamina stays 100.
 3. Sprint: WalkSpeed 34, stamina drains (24/s), FOV widens, gait speed 1.6×.
-4. Slide: jump disabled, HipHeight drops, slide pose applied, dust on, starts at 34 (no boost), decelerates, camera drops, gait weight 0.001.
+4. Dash (Phase 2 replaced slide): burst to 45, decays, jump disabled mid-burst, upright (no hip drop/pose/dust), gait 1.9×.
 5. Slide ends: jump/hip/pose/dust restored, sprint resumes if Shift held.
 6. Slide gating: `C` does nothing when not sprinting (and, per scenario 7, while crouched).
 7. Crouch: speed 8, HipHeight −0.83 (feet stay grounded), camera −0.6, pose applied, jump retained, sprint/slide blocked while crouched, gait blend 0.55 at 0.5× speed, stop-fade to 0.001, clean restore on release; `X` works as Studio-safe crouch key.
@@ -71,3 +72,7 @@ See the Phase 1 table in PROGRESS.md. Summary: `phase1_test.lua` 43/43 headless 
 ## Phase 2 results (2026-12-16)
 
 See the Phase 2 table in PROGRESS.md. Summary: dash-only design (slide removed) verified headless (burst/decay/gating/camera/touch-button creation) and in Studio via a client sampler thread — `Q` dash and touch-button dash both sampled at 43.9 max speed with JumpPower 0 mid-burst and server attribute `dash`; camera toggle Classic↔LockFirstPerson sampled live; crouch+shift stays at speed 8; airborne dash refused; console clean. **Not verified:** real touchscreen/gamepad hardware (bindings exist; only synthetic keyboard/mouse used), simultaneous 2-client session (KI-11), custom sensitivity/FOV settings (engine defaults in use).
+
+## Phase 3 results (2026-12-16)
+
+See the Phase 3 table in PROGRESS.md. Summary: `worldgen_test.lua` passes headless (chunk-stream determinism/separation, campsite blend, spacing, config); Studio verified two runs with `WorldSeedOverride=424242` produce **identical** landmark positions and tree counts, random-seed runs produce different layouts, `ValidationPassed=true` (5 POIs, flat campsite, ≥20 starter trees) across seeds, `GameRunService` reaches Daytime via the new `Ready` signal, console clean. **Not yet verified:** automated 100-seed sweep (Phase 22), mobile/desktop perf of the 1024 world + ~1,100 vegetation instances (Phase 21), multi-client same-world visibility (KI-11).

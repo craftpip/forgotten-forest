@@ -1,16 +1,21 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 2 complete)
+Last updated: 2026-12-16 (Phase 3 complete)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 2 — Movement, camera and cross-platform controls: COMPLETE (with hardware caveats).**
-User decisions applied: dash-only (slide removed), no sprint while crouched, generic standard camera/input for now (Input Action System / Character Controller Library / Server Authority explained and deferred — see ARCHITECTURE §5). Next: Phase 3 (procedural world). No survival gameplay implemented yet, by design.
+**Phase 3 — Procedural world generation: COMPLETE.**
+Seeded 1024×1024 world (terrain/campsite/landmarks/vegetation/validation) replaces MapSetup; climb tower retired. Next: Phase 4 (day/night + survival stats). Still no survival gameplay loop (by design — Phase 4/5/6 build it).
 
 ## Completed phases
 
+- [x] **Phase 3 — Procedural world generation**
+  - `WorldGenerationService`: per-run seed (random or `DevSettings.WorldSeedOverride`), `GeneratorVersion=1` stored with seed; separate deterministic RNG streams via `WorldGen.chunkStreamSeed(seed, chunkX, chunkZ, stream)`; pure `Shared/Utilities/WorldGen` headless-tested (`tests/worldgen_test.lua`).
+  - 1024×1024 terrain (STEP 8, seeded `math.noise`, flat campsite r≤26 blend→38, rim beyond 420), chunked with yields; campsite (starter cabin, unlit fire pit, crates); 5 landmark POIs in the 110–420 ring (ruined cabins, camp, watchtower, cache) with slope/separation checks; per-chunk vegetation (~610 trees/190 rocks/320 bushes observed); validation attributes (`ValidationPassed`, counts) on `GeneratedWorld`; `Ready` attribute is the new `GameRunService` signal.
+  - Retired `MapSetup` + climb tower + height scoreboard (KI-07; recoverable from git/original).
+  - Verified in Studio: same seed twice → identical landmark positions/tree count; random seeds → different layouts; validation passes; GameRun reaches Daytime. 100-seed harness + mobile perf still pending.
 - [x] **Phase 2 — Movement, camera and cross-platform controls** (user decisions 2026-12-16)
   - Dash replaces slide entirely (KI-01): upright burst 45→16 over 0.45 s on `Q`/R1/touch-DASH, walk-or-sprint, grounded, not crouched, cost 25, cooldown 0.6 s, jump disabled mid-burst. Slide pose/dust/hip-drop/`C` binding removed; server noise/state renamed `slide`→`dash`.
   - Sprint-while-crouched refused (KI-02 confirmed as design; dash while crouched also refused).
@@ -42,7 +47,7 @@ User decisions applied: dash-only (slide removed), no sprint while crouched, gen
 
 ## Features in progress
 
-- None. Phase 2 complete; Phase 3 not started.
+- None. Phase 3 complete; Phase 4 not started.
 
 ## Pending features
 
@@ -50,7 +55,7 @@ All of Phases 1–22 in MASTER_PLAN.md. See IMPLEMENTATION_PLAN.md for the full 
 
 ## Blocked features
 
-- None. Phase 2 decisions were made by the user (dash-only; no sprint-crouch; generic standard camera/input, deeper migrations deferred). Phase 3's tower-removal question (KI-07) should be surfaced before deleting prototype content.
+- None blocking Phase 4. Open test debt: 100-seed harness (Phase 22), mobile perf measurement of the new world, real touch/gamepad hardware (KI-05), 2-client session (KI-11).
 - Note: live multiplayer teleport/lobby testing (Phase 18) and any publishing require a separately authorized published experience — not a Phase 0/1 blocker.
 
 ## Test results (Phase 0)
@@ -101,15 +106,27 @@ Distinguish clearly: headless = static/logic verification against a mocked Roblo
 | Console | MCP | Only bootstrap line; no errors |
 | Real touchscreen / gamepad hardware | — | **Not tested** — bindings implemented in code, no device test yet (KI-05) |
 
+### Phase 3 results (2026-12-16)
+
+| Test | Method | Result |
+|---|---|---|
+| Headless WorldGen (`tests/worldgen_test.lua`) | `lua5.4 tests/worldgen_test.lua` | **ALL CHECKS PASSED** (stream-seed determinism/separation/uniqueness over 64 chunks, campsite blend flat/smooth/monotonic, placement helpers, config shape) |
+| Regression suites | both Phase 1/2 suites | **ALL CHECKS PASSED** |
+| Studio Run A (override 424242) | Set `DevSettings.WorldSeedOverride` in Edit, Play | Ready <30 s; `seed=424242 gen=1 valid=true pois=5 trees=609 rocks=191 bushes=317 cols=16384 flat=true starter=63`; landmarks AbandonedCamp2@-63,0,113 / RuinedCabin1@-234,4,32 / RuinedCabin5@-122,5,-312 / SupplyCache4@47,3,-280 / Watchtower3@-274,6,-64 |
+| Studio Run B (same override, rebuilt file) | Play again | **Identical** landmark position string + tree count 609 — same-seed reproducibility in-engine |
+| Studio Run C/D (override cleared) | Random seeds | seed=665559110 trees=624 valid=true; seed=145956749 trees=619 valid=true, landmarks at entirely different positions — different seeds differ |
+| GameRun integration | Attributes after Ready | `State=Daytime` reached, character spawned/moving on new world; console shows only bootstrap + WorldGen ready lines |
+| Screenshot | MCP capture at campsite | Starter cabin (ridge fixed after first capture), tents/fire-pit area, forest world, HUD + touch buttons |
+| 100-seed automated harness / mobile perf | — | **Not run** — Phase 22 / Phase 21 items (generation is ~<30 s in Studio; no device measurement yet) |
+
 ## Known issues
 
 See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source behaviour for "sprint-crouch"/"sprint-dash" (KI-01/KI-02); stamina and speeds are client-local only (KI-04); no first-person toggle code yet (KI-03); climb-tower prototype content needs a Phase 3 keep/remove decision (KI-07).
 
 ## Next recommended task
 
-**Phase 3 — Procedural world generation** (awaiting go-ahead):
-1. WorldGenerationService: per-run server seed, separate RNG streams (terrain/biomes/landmarks/vegetation/resources/loot/encounters), generator version with the seed (plan §3.3).
-2. 1024×1024 prototype (expand only after perf tests), 128-stud logical chunks, central campsite reserve, POI templates, zone 1 first.
-3. Surface the KI-07 decision: remove/replace the climb tower + height scoreboard prototype content as the campsite/generator lands (don't silently delete a whole visible feature without noting it).
-4. Validation harness: seed determinism + campsite/resource/objective reachability checks; chunked generation with yields; keep `GameRunService` world-ready signal working (Forest folder contract or replace it deliberately).
-5. Carry-overs whenever convenient: true 2-client Studio session (KI-11), real touch/gamepad test (KI-05).
+**Phase 4 — Day/night cycle and survival mechanics** (awaiting go-ahead):
+1. TimeService: drive Lighting/Atmosphere from the run state machine's phases (180/15/90/15 from RunConfig, dev short cycles already supported via `DevCycleScale`), sunset warning, client-synced progress (send phase end time once; clients compute locally).
+2. Server-authoritative survival stats: health/hunger/stamina moved server-side per player (attributes for HUD reads); starvation damage, fall-damage rules, exhaustion — reconciled with the client movement loop (client stamina becomes presentation until migrated; be careful not to double-drain).
+3. Replace the fixed ClockTime 13.5 in WorldGenerationService with TimeService ownership.
+4. Carry-overs whenever convenient: true 2-client Studio session (KI-11), real touch/gamepad test (KI-05), 100-seed validation sweep (Phase 22 debt).

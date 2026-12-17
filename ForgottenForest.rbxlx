@@ -101,6 +101,33 @@ RunConfig.MovementNoise = {
 -- lengths (1 = real time; 0.01 = fast dev/test cycles). Default 1.
 RunConfig.GameRunFolderName = "GameRun"
 
+-- Procedural world (MASTER_PLAN Phase 3). Prototype size 1024x1024;
+-- expand only after performance testing. Logical chunk 128x128.
+-- GeneratorVersion is stored with every world seed: the same seed +
+-- version must reproduce the same initial layout.
+RunConfig.WorldGen = {
+	GeneratorVersion = 1,
+	WorldHalf = 512, -- world spans [-512, 512] on X and Z
+	ChunkSize = 128,
+	TerrainStep = 8, -- terrain column size (studs); lower = finer/slower
+	TerrainBottom = -6,
+	CampsiteFlatRadius = 26, -- fully flat clearing around spawn
+	CampsiteBlendRadius = 38, -- heights blend back in by this distance
+	RimStartDistance = 420, -- mountain rim rises beyond this
+	RimRisePerStud = 0.25,
+	PoiRingMinDistance = 110, -- landmarks live outside the starter ring
+	PoiRingMaxDistance = 420,
+	PoiMinSeparation = 90,
+	PoiTargetCount = 5,
+	PoiMinPlaced = 4, -- validation minimum
+	TreeAttemptsPerChunk = 14,
+	RockAttemptsPerChunk = 3,
+	BushAttemptsPerChunk = 5,
+	StarterResourceRadius = 170,
+	MinStarterTrees = 20, -- validation: reachable starting wood/cover
+	GenerationYieldEveryColumns = 800,
+}
+
 return RunConfig
 ]]></ProtectedString>
 				</Properties>
@@ -237,6 +264,90 @@ return RunStateMachine
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX28">
+				<Properties>
+					<string name="Name">WorldGen</string>
+					<ProtectedString name="Source"><![CDATA[-- WorldGen: pure helpers for procedural generation (MASTER_PLAN Phase 3).
+-- No Roblox APIs and no math.noise, so this runs under lua5.4 headless.
+-- WorldGenerationService (server) uses these for deterministic streams,
+-- campsite flattening, and placement validation. Determinism rule: the
+-- same world seed + generator version must reproduce the same layout,
+-- and chunk streams derive from seed + chunk coordinates so results
+-- never depend on exploration or iteration order.
+
+local WorldGen = {}
+
+-- Independent RNG streams (plan §3.3). Never share one stream between
+-- systems, or adding one tree would reshuffle every loot roll.
+WorldGen.Stream = {
+	Landmarks = 1,
+	Vegetation = 2,
+	Resources = 3,
+	Loot = 4,
+	Encounters = 5,
+	Terrain = 6,
+}
+
+local MOD = 2147483647 -- 2^31 - 1
+
+-- Deterministic per-chunk/per-stream seed in [1, MOD-1], suitable for
+-- Random.new(). Pure integer mixing; identical in Luau and lua5.4.
+function WorldGen.chunkStreamSeed(worldSeed, chunkX, chunkZ, streamIndex)
+	local h = math.floor(tonumber(worldSeed) or 0) % MOD
+	h = (h * 31 + (math.floor(chunkX) + 4096) * 17) % MOD
+	h = (h * 131 + (math.floor(chunkZ) + 4096) * 101) % MOD
+	h = (h * 17 + math.floor(streamIndex) * 7919) % MOD
+	if h <= 0 then
+		h = h + MOD - 1
+	end
+	return h
+end
+
+-- Chunk coordinates containing a world position.
+function WorldGen.chunkCoords(x, z, chunkSize)
+	return math.floor(x / chunkSize), math.floor(z / chunkSize)
+end
+
+function WorldGen.distance2D(x1, z1, x2, z2)
+	local dx = x1 - x2
+	local dz = z1 - z2
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+-- 0 inside the flat campsite radius, 1 outside the blend ring, smooth
+-- (smoothstep) in between. Terrain height is multiplied by this so the
+-- campsite is guaranteed flat and navigable.
+function WorldGen.campsiteBlend(distance, flatRadius, blendRadius)
+	if distance <= flatRadius then
+		return 0
+	end
+	if distance >= blendRadius then
+		return 1
+	end
+	local t = (distance - flatRadius) / (blendRadius - flatRadius)
+	return t * t * (3 - 2 * t)
+end
+
+function WorldGen.isInsideWorld(x, z, halfSize, margin)
+	local limit = halfSize - margin
+	return math.abs(x) <= limit and math.abs(z) <= limit
+end
+
+-- placed: array of {X=number, Z=number}. True when (x,z) keeps at
+-- least minDistance from every placed point.
+function WorldGen.spacingOk(x, z, placed, minDistance)
+	for _, point in ipairs(placed) do
+		if WorldGen.distance2D(x, z, point.X, point.Z) < minDistance then
+			return false
+		end
+	end
+	return true
+end
+
+return WorldGen
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 		</Item>
 		<Item class="Folder" referent="RBX26">
@@ -249,677 +360,16 @@ return RunStateMachine
 				</Properties>
 			</Item>
 		</Item>
+		<Item class="Folder" referent="RBX29">
+			<Properties>
+				<string name="Name">DevSettings</string>
+			</Properties>
+		</Item>
 	</Item>
 	<Item class="ServerScriptService" referent="RBX3">
 		<Properties>
 			<string name="Name">ServerScriptService</string>
 		</Properties>
-			<Item class="Script" referent="RBX30">
-				<Properties>
-					<string name="Name">MapSetup</string>
-					<ProtectedString name="Source"><![CDATA[-- Map setup: styles the spawn box, generates uneven forest terrain around it,
--- and scatters trees/rocks/bushes. Runs once on the server at Play/start.
--- Terrain/forest only exist at runtime (not in Edit), which is fine for play.
-
-local Lighting = game:GetService("Lighting")
-local terrain = workspace.Terrain
-
-local function style(part, color, material)
-	part.Color = color
-	part.Material = material
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-end
-
-local spawn = workspace:WaitForChild("SpawnLocation")
-style(spawn, Color3.fromRGB(205, 210, 198), Enum.Material.Concrete)
-
-local underlay = workspace:FindFirstChild("Underlay")
-if underlay and underlay:IsA("BasePart") then
-	style(underlay, Color3.fromRGB(62, 48, 36), Enum.Material.Mud)
-end
-
-Lighting.ClockTime = 13.5
-Lighting.Brightness = 2.2
-Lighting.Ambient = Color3.fromRGB(70, 72, 82)
-Lighting.OutdoorAmbient = Color3.fromRGB(110, 120, 140)
-Lighting.EnvironmentDiffuseScale = 0.45
-Lighting.EnvironmentSpecularScale = 0.45
-
-if not Lighting:FindFirstChildOfClass("Atmosphere") then
-	local atmosphere = Instance.new("Atmosphere")
-	atmosphere.Density = 0.22
-	atmosphere.Offset = 0.15
-	atmosphere.Color = Color3.fromRGB(170, 200, 190)
-	atmosphere.Decay = Color3.fromRGB(90, 110, 105)
-	atmosphere.Glare = 0.1
-	atmosphere.Haze = 1.2
-	atmosphere.Parent = Lighting
-end
-
-if not terrain:FindFirstChildOfClass("Clouds") then
-	local clouds = Instance.new("Clouds")
-	clouds.Density = 0.35
-	clouds.Parent = terrain
-end
-
--- Terrain ------------------------------------------------------------------
--- Square spawn clearing (matching the square spawn box) blends into rolling
--- noise hills, with higher rim mountains far out to bound the world.
-
-local rng = Random.new(20261210)
-
-local function terrainHeight(x, z)
-	local d = math.max(math.abs(x), math.abs(z))
-	local blend = math.clamp((d - 18) / 24, 0, 1)
-	local smooth = blend * blend * (3 - 2 * blend)
-
-	local height = 5 * math.noise(x * 0.015, z * 0.015, 7)
-		+ 2.4 * math.noise(x * 0.045, z * 0.045, 13)
-		+ 0.8 * math.noise(x * 0.12, z * 0.12, 29)
-	height *= smooth
-
-	if d > 135 then
-		height += (d - 135) * 0.22
-	end
-	return height
-end
-
-local function terrainSlope(x, z)
-	local h = terrainHeight(x, z)
-	return math.abs(terrainHeight(x + 4, z) - h) + math.abs(terrainHeight(x, z + 4) - h)
-end
-
-terrain:Clear()
-
-local WORLD_HALF = 170
-local STEP = 4
-local columnCount = 0
-for gx = -WORLD_HALF, WORLD_HALF - STEP, STEP do
-	for gz = -WORLD_HALF, WORLD_HALF - STEP, STEP do
-		local x = gx + STEP / 2
-		local z = gz + STEP / 2
-		local top = terrainHeight(x, z)
-		local bottom = -6
-		local material = terrainSlope(x, z) > 2.4 and Enum.Material.Rock or Enum.Material.Grass
-		terrain:FillBlock(
-			CFrame.new(x, (bottom + top) / 2, z),
-			Vector3.new(STEP, top - bottom, STEP),
-			material
-		)
-		columnCount += 1
-		if columnCount % 800 == 0 then
-			task.wait()
-		end
-	end
-end
-
--- Forest -------------------------------------------------------------------
-
-local forest = Instance.new("Folder")
-forest.Name = "Forest"
-
-local trunkColors = {
-	Color3.fromRGB(101, 67, 33),
-	Color3.fromRGB(84, 55, 28),
-	Color3.fromRGB(116, 78, 42),
-}
-local leafColors = {
-	Color3.fromRGB(52, 96, 44),
-	Color3.fromRGB(64, 116, 52),
-	Color3.fromRGB(44, 82, 38),
-	Color3.fromRGB(76, 128, 58),
-}
-
-local function makePart(parent, shape, size, cframe, color, material)
-	local part = Instance.new("Part")
-	part.Shape = shape
-	part.Size = size
-	part.CFrame = cframe
-	part.Color = color
-	part.Material = material
-	part.Anchored = true
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.Parent = parent
-	return part
-end
-
--- Climb tower --------------------------------------------------------------
--- Very long spiral climb made of random objects: jump object-to-object from
--- the ground (crate/barrel/chair/table/tire/rock/bookshelf/washer/mushroom)
--- up to the finish pad at the top. Neon checkpoint platforms every 8 objects
--- only record progress; they never move you or change your respawn point.
-
-local Players = game:GetService("Players")
-local CollectionService = game:GetService("CollectionService")
-
-local tower = Instance.new("Folder")
-tower.Name = "ClimbTower"
-
-local TOWER_CENTER = Vector3.new(26, 0, -10)
-local LEVELS = 64
-local LEVEL_HEIGHT = 5.0
-local TOWER_RADIUS = 4.6
-
-local checkpointPads = {}
-local killPads = {}
-
-local woodColors = {
-	Color3.fromRGB(150, 100, 60),
-	Color3.fromRGB(120, 78, 44),
-	Color3.fromRGB(168, 118, 72),
-}
-local fabricColors = {
-	Color3.fromRGB(198, 64, 64),
-	Color3.fromRGB(64, 120, 214),
-	Color3.fromRGB(64, 178, 84),
-	Color3.fromRGB(238, 178, 42),
-	Color3.fromRGB(150, 84, 210),
-}
-local metalColors = {
-	Color3.fromRGB(150, 154, 160),
-	Color3.fromRGB(120, 126, 134),
-	Color3.fromRGB(96, 102, 110),
-}
-
--- First object's top sits one crate-height above the terrain at the tower
--- base, so the climb starts from the ground (walk up to it, jump on).
-local FIRST_XZ = Vector3.new(TOWER_CENTER.X, 0, TOWER_CENTER.Z + TOWER_RADIUS)
-local BASE_TOP = terrainHeight(FIRST_XZ.X, FIRST_XZ.Z) + 2.8
-
-local function levelTop(i)
-	local ang = math.rad(i * 30 + math.floor(i / 8) * 35)
-	return Vector3.new(
-		TOWER_CENTER.X + math.sin(ang) * TOWER_RADIUS,
-		BASE_TOP + i * LEVEL_HEIGHT,
-		TOWER_CENTER.Z + math.cos(ang) * TOWER_RADIUS
-	), ang
-end
-
-local function makeRandomObject(i)
-	local topPos, ang = levelTop(i)
-	local yaw = ang + rng:NextNumber(-0.25, 0.25)
-	local kind = if i == 0 then 1 else rng:NextInteger(1, 9)
-
-	local model = Instance.new("Model")
-	model.Name = "Obj" .. i
-
-	local base = CFrame.new(topPos) * CFrame.Angles(0, yaw, 0)
-	local function part(shape, size, offset, color, material, rot)
-		local cf = base * CFrame.new(offset)
-		if rot then
-			cf *= rot
-		end
-		return makePart(model, shape, size, cf, color, material)
-	end
-
-	local wood = woodColors[rng:NextInteger(1, #woodColors)]
-	local fabric = fabricColors[rng:NextInteger(1, #fabricColors)]
-	local metal = metalColors[rng:NextInteger(1, #metalColors)]
-	local darkWood = Color3.fromRGB(84, 55, 28)
-	local spinZ = CFrame.Angles(0, 0, math.rad(90))
-
-	if kind == 1 then
-		-- Crate stack with a rimmed top.
-		part(Enum.PartType.Block, Vector3.new(3.4, 2.8, 3.4), Vector3.new(0, -1.4, 0), wood, Enum.Material.Wood)
-		part(Enum.PartType.Block, Vector3.new(3.7, 0.35, 3.7), Vector3.new(0, -0.18, 0), darkWood, Enum.Material.Wood)
-		part(Enum.PartType.Block, Vector3.new(3.5, 0.5, 0.25), Vector3.new(0, -1.4, 1.72), darkWood, Enum.Material.Wood, CFrame.Angles(0, 0, math.rad(32)))
-		part(Enum.PartType.Block, Vector3.new(3.5, 0.5, 0.25), Vector3.new(0, -1.4, 1.72), darkWood, Enum.Material.Wood, CFrame.Angles(0, 0, math.rad(-32)))
-	elseif kind == 2 then
-		-- Barrel with metal bands.
-		part(Enum.PartType.Cylinder, Vector3.new(2.9, 2.8, 2.8), Vector3.new(0, -1.4, 0), wood, Enum.Material.Wood, spinZ)
-		for _, bandY in ipairs({ -0.8, -2.0 }) do
-			part(Enum.PartType.Cylinder, Vector3.new(0.3, 3.0, 3.0), Vector3.new(0, bandY, 0), metal, Enum.Material.Metal, spinZ)
-		end
-	elseif kind == 3 then
-		-- Chair: seat is the landing, backrest behind.
-		part(Enum.PartType.Block, Vector3.new(3, 0.4, 3), Vector3.new(0, -0.2, 0), fabric, Enum.Material.SmoothPlastic)
-		part(Enum.PartType.Block, Vector3.new(3, 2.6, 0.4), Vector3.new(0, -1.7, -1.3), fabric, Enum.Material.SmoothPlastic)
-		for _, sx in ipairs({ -1.2, 1.2 }) do
-			for _, sz in ipairs({ -1.2, 1.2 }) do
-				part(Enum.PartType.Block, Vector3.new(0.35, 2.2, 0.35), Vector3.new(sx, -1.5, sz), darkWood, Enum.Material.Wood)
-			end
-		end
-	elseif kind == 4 then
-		-- Table.
-		part(Enum.PartType.Block, Vector3.new(4.2, 0.4, 3.4), Vector3.new(0, -0.2, 0), wood, Enum.Material.WoodPlanks)
-		for _, sx in ipairs({ -1.8, 1.8 }) do
-			for _, sz in ipairs({ -1.4, 1.4 }) do
-				part(Enum.PartType.Block, Vector3.new(0.4, 2.8, 0.4), Vector3.new(sx, -1.8, sz), darkWood, Enum.Material.Wood)
-			end
-		end
-	elseif kind == 5 then
-		-- Tire stack.
-		for j = 1, 2 do
-			part(Enum.PartType.Cylinder, Vector3.new(0.9, 3.2, 3.2), Vector3.new(0, -0.45 - (j - 1) * 0.95, 0), Color3.fromRGB(36, 38, 42), Enum.Material.SmoothPlastic, spinZ)
-		end
-		part(Enum.PartType.Cylinder, Vector3.new(0.15, 1.3, 1.3), Vector3.new(0, 0.02, 0), Color3.fromRGB(16, 16, 18), Enum.Material.SmoothPlastic, spinZ)
-	elseif kind == 6 then
-		-- Rock with a flattened landing top.
-		part(Enum.PartType.Ball, Vector3.new(4, 3, 4), Vector3.new(0, -1.5, 0), Color3.fromRGB(112, 112, 118), Enum.Material.Slate)
-		part(Enum.PartType.Block, Vector3.new(2.6, 0.5, 2.6), Vector3.new(0, -0.25, 0), Color3.fromRGB(124, 124, 130), Enum.Material.Slate)
-	elseif kind == 7 then
-		-- Bookshelf with colorful spines.
-		part(Enum.PartType.Block, Vector3.new(3.6, 3.4, 1.3), Vector3.new(0, -1.7, 0), darkWood, Enum.Material.Wood)
-		for shelf = 1, 3 do
-			local bx = -1.35
-			while bx < 1.3 do
-				local bw = rng:NextNumber(0.35, 0.6)
-				part(
-					Enum.PartType.Block,
-					Vector3.new(bw, 0.8, 0.25),
-					Vector3.new(bx + bw / 2, -0.9 - (shelf - 1) * 1.05, 0.72),
-					fabricColors[rng:NextInteger(1, #fabricColors)],
-					Enum.Material.SmoothPlastic
-				)
-				bx += bw + 0.08
-			end
-		end
-	elseif kind == 8 then
-		-- Washing machine with a round door.
-		part(Enum.PartType.Block, Vector3.new(3.2, 3, 2.6), Vector3.new(0, -1.5, 0), Color3.fromRGB(225, 228, 232), Enum.Material.Metal)
-		part(Enum.PartType.Cylinder, Vector3.new(0.3, 1.8, 1.8), Vector3.new(0, -1.6, 1.35), Color3.fromRGB(36, 44, 56), Enum.Material.Glass, CFrame.Angles(0, math.rad(90), 0))
-		part(Enum.PartType.Block, Vector3.new(1, 0.3, 0.3), Vector3.new(0.9, -0.35, 1.35), metal, Enum.Material.Metal)
-	else
-		-- Mushroom: stem with a wide cap to land on.
-		part(Enum.PartType.Cylinder, Vector3.new(2.4, 1.4, 1.4), Vector3.new(0, -1.9, 0), Color3.fromRGB(238, 228, 200), Enum.Material.SmoothPlastic, spinZ)
-		part(Enum.PartType.Ball, Vector3.new(4.6, 1.9, 4.6), Vector3.new(0, -0.95, 0), Color3.fromRGB(198, 44, 44), Enum.Material.SmoothPlastic)
-		for spot = 1, 4 do
-			local a = rng:NextNumber(0, math.pi * 2)
-			local r = rng:NextNumber(0.8, 1.8)
-			part(
-				Enum.PartType.Ball,
-				Vector3.new(0.55, 0.3, 0.55),
-				Vector3.new(math.cos(a) * r, -0.35, math.sin(a) * r),
-				Color3.fromRGB(245, 245, 240),
-				Enum.Material.SmoothPlastic
-			)
-		end
-	end
-
-	model.Parent = tower
-	return model, topPos, ang
-end
-
-local checkpointIndex = 0
-for i = 0, LEVELS - 1 do
-	local _, topPos, ang = makeRandomObject(i)
-
-	if i % 8 == 7 then
-		checkpointIndex += 1
-		local outward = Vector3.new(math.sin(ang), 0, math.cos(ang))
-		local padXZ = topPos + outward * 6
-		local pad = makePart(
-			tower,
-			Enum.PartType.Block,
-			Vector3.new(9, 1, 7),
-			CFrame.new(Vector3.new(padXZ.X, topPos.Y - 0.5, padXZ.Z)) * CFrame.Angles(0, ang, 0),
-			Color3.fromRGB(85, 255, 120),
-			Enum.Material.Neon
-		)
-		pad.Name = "Checkpoint" .. checkpointIndex
-		pad:SetAttribute("Stage", checkpointIndex)
-		CollectionService:AddTag(pad, "Checkpoint")
-		table.insert(checkpointPads, pad)
-
-		if checkpointIndex % 2 == 0 then
-			local kill = makePart(
-				tower,
-				Enum.PartType.Block,
-				Vector3.new(2, 0.5, 2),
-				pad.CFrame * CFrame.new(Vector3.new(3, 0.75, 2)),
-				Color3.fromRGB(255, 60, 50),
-				Enum.Material.Neon
-			)
-			kill.Name = "KillBlock"
-			table.insert(killPads, kill)
-		end
-	end
-end
-
-do
-	local lastTop = levelTop(LEVELS - 1)
-	checkpointIndex += 1
-	local finish = makePart(
-		tower,
-		Enum.PartType.Cylinder,
-		Vector3.new(1.2, 13, 13),
-		CFrame.new(TOWER_CENTER.X, lastTop.Y + 4.2, TOWER_CENTER.Z) * CFrame.Angles(0, 0, math.rad(90)),
-		Color3.fromRGB(255, 190, 40),
-		Enum.Material.Neon
-	)
-	finish.Name = "Finish"
-	finish:SetAttribute("Stage", checkpointIndex)
-	CollectionService:AddTag(finish, "Checkpoint")
-	table.insert(checkpointPads, finish)
-
-	local gui = Instance.new("SurfaceGui")
-	gui.Face = Enum.NormalId.Top
-	gui.Parent = finish
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, 0, 1, 0)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.Text = "FINISH"
-	label.TextScaled = true
-	label.TextColor3 = Color3.fromRGB(20, 20, 20)
-	label.Parent = gui
-end
-
-tower.Parent = workspace
-
--- Height scoreboard ---------------------------------------------------------
--- Server tracks each player's max height reached (root Y above ground level),
--- publishes it in leaderstats, and renders the ranked top 8 on a physical
--- banner north of spawn so it is visible on arrival.
-
-local maxHeight = {}
-
-local bannerLabel = nil
-do
-	local bannerCenter = Vector3.new(0, 7, -20)
-	for _, sideX in ipairs({ -6.2, 6.2 }) do
-		makePart(
-			workspace,
-			Enum.PartType.Block,
-			Vector3.new(0.8, 10, 0.8),
-			CFrame.new(bannerCenter.X + sideX, 5, bannerCenter.Z),
-			Color3.fromRGB(84, 55, 28),
-			Enum.Material.Wood
-		)
-	end
-	makePart(
-		workspace,
-		Enum.PartType.Block,
-		Vector3.new(14.5, 0.8, 0.8),
-		CFrame.new(bannerCenter.X, 10.2, bannerCenter.Z),
-		Color3.fromRGB(84, 55, 28),
-		Enum.Material.Wood
-	)
-	local board = makePart(
-		workspace,
-		Enum.PartType.Block,
-		Vector3.new(14, 5, 0.6),
-		CFrame.new(bannerCenter.X, bannerCenter.Y, bannerCenter.Z),
-		Color3.fromRGB(24, 28, 36),
-		Enum.Material.SmoothPlastic
-	)
-	board.Name = "ScoreboardBanner"
-
-	local gui = Instance.new("SurfaceGui")
-	gui.Face = Enum.NormalId.Back
-	gui.Parent = board
-	bannerLabel = Instance.new("TextLabel")
-	bannerLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-	bannerLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
-	bannerLabel.Size = UDim2.new(0.8, 0, 0.82, 0)
-	bannerLabel.BackgroundTransparency = 1
-	bannerLabel.Font = Enum.Font.GothamBold
-	bannerLabel.TextScaled = true
-	bannerLabel.TextColor3 = Color3.fromRGB(245, 245, 240)
-	bannerLabel.Text = "HEIGHT LEADERBOARD"
-	bannerLabel.Parent = gui
-end
-
-local function refreshBanner()
-	if not bannerLabel then
-		return
-	end
-	local rows = {}
-	for player, height in pairs(maxHeight) do
-		table.insert(rows, { name = player.DisplayName, height = height })
-	end
-	table.sort(rows, function(a, b)
-		return a.height > b.height
-	end)
-
-	local lines = { "HEIGHT LEADERBOARD" }
-	if #rows == 0 then
-		table.insert(lines, "No climbers yet")
-	else
-		for i = 1, math.min(8, #rows) do
-			table.insert(lines, string.format("%d. %s - %d", i, rows[i].name, rows[i].height))
-		end
-	end
-	bannerLabel.Text = table.concat(lines, "\n")
-end
-
-local function ensureLeaderstats(player)
-	if player:FindFirstChild("leaderstats") then
-		return
-	end
-	local stats = Instance.new("Folder")
-	stats.Name = "leaderstats"
-	local heightValue = Instance.new("IntValue")
-	heightValue.Name = "Height"
-	heightValue.Value = maxHeight[player] or 0
-	heightValue.Parent = stats
-	stats.Parent = player
-end
-
-Players.PlayerAdded:Connect(ensureLeaderstats)
-for _, player in ipairs(Players:GetPlayers()) do
-	ensureLeaderstats(player)
-end
-
-task.spawn(function()
-	while true do
-		task.wait(0.5)
-		local changed = false
-		for _, player in ipairs(Players:GetPlayers()) do
-			local character = player.Character
-			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-			local root = character and character:FindFirstChild("HumanoidRootPart")
-			if humanoid and root and humanoid.FloorMaterial ~= Enum.Material.Air then
-				local height = math.max(0, math.floor(root.Position.Y) - 3)
-				if height > (maxHeight[player] or 0) then
-					maxHeight[player] = height
-					changed = true
-					local stats = player:FindFirstChild("leaderstats")
-					local heightValue = stats and stats:FindFirstChild("Height")
-					if heightValue then
-						heightValue.Value = height
-					end
-				end
-			end
-		end
-		if changed then
-			refreshBanner()
-		end
-	end
-end)
-
-local stageOf = {}
-
-for _, pad in ipairs(checkpointPads) do
-	pad.Touched:Connect(function(hit)
-		local character = hit:FindFirstAncestorOfClass("Model")
-		local player = character and Players:GetPlayerFromCharacter(character)
-		if not player then
-			return
-		end
-		local stage = pad:GetAttribute("Stage")
-		if typeof(stage) ~= "number" then
-			return
-		end
-		local current = stageOf[player] or 0
-		if stage ~= current + 1 then
-			return
-		end
-
-		stageOf[player] = stage
-		player:SetAttribute("Stage", stage)
-
-		if stage == #checkpointPads then
-			player:SetAttribute("Finished", true)
-			stageOf[player] = 0
-			player:SetAttribute("Stage", 0)
-		end
-	end)
-end
-
-for _, pad in ipairs(killPads) do
-	pad.Touched:Connect(function(hit)
-		local character = hit:FindFirstAncestorOfClass("Model")
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if humanoid and humanoid.Health > 0 then
-			humanoid:TakeDamage(100)
-		end
-	end)
-end
-
--- Freedom: checkpoints only record progress (Stage attribute). They never
--- move the player, never change the respawn point, and falling to the ground
--- just lets you walk back and climb again. Death always respawns at the
--- initial SpawnLocation.
-
-Players.PlayerRemoving:Connect(function(player)
-	stageOf[player] = nil
-	maxHeight[player] = nil
-	refreshBanner()
-end)
-
-local function makeTree(x, z)
-	local groundY = terrainHeight(x, z)
-	local scale = rng:NextNumber(0.85, 1.4)
-	local yaw = rng:NextNumber(0, math.pi * 2)
-	local pine = rng:NextNumber() < 0.45
-
-	local model = Instance.new("Model")
-	model.Name = "Tree"
-
-	local trunkHeight = (pine and 7 or 5) * scale
-	local trunkColor = trunkColors[rng:NextInteger(1, #trunkColors)]
-	makePart(
-		model,
-		Enum.PartType.Cylinder,
-		Vector3.new(trunkHeight, 1.1 * scale, 1.1 * scale),
-		CFrame.new(x, groundY + trunkHeight / 2 - 0.5, z)
-			* CFrame.Angles(0, yaw, 0)
-			* CFrame.Angles(0, 0, math.rad(90)),
-		trunkColor,
-		Enum.Material.Wood
-	)
-
-	local leafColor = leafColors[rng:NextInteger(1, #leafColors)]
-	local topY = groundY + trunkHeight - 0.5
-	if pine then
-		for i = 1, 3 do
-			local t = (i - 1) / 2
-			local radius = (3.4 - t * 1.8) * scale
-			makePart(
-				model,
-				Enum.PartType.Cylinder,
-				Vector3.new(2.6 * scale, radius * 2, radius * 2),
-				CFrame.new(x, topY + (i - 0.5) * 1.8 * scale, z)
-					* CFrame.Angles(0, yaw, 0)
-					* CFrame.Angles(0, 0, math.rad(90)),
-				leafColor,
-				Enum.Material.LeafyGrass
-			)
-		end
-	else
-		for i = 1, 3 do
-			local offset = Vector3.new(
-				rng:NextNumber(-1.2, 1.2) * scale,
-				rng:NextNumber(-0.4, 1.0) * scale,
-				rng:NextNumber(-1.2, 1.2) * scale
-			)
-			local size = Vector3.new(
-				rng:NextNumber(3.6, 5.2) * scale,
-				rng:NextNumber(3.0, 4.2) * scale,
-				rng:NextNumber(3.6, 5.2) * scale
-			)
-			makePart(
-				model,
-				Enum.PartType.Ball,
-				size,
-				CFrame.new(Vector3.new(x, topY + 1.4 * scale, z) + offset)
-					* CFrame.Angles(0, yaw, 0),
-				leafColor,
-				Enum.Material.LeafyGrass
-			)
-		end
-	end
-
-	model.Parent = forest
-end
-
-local placedTrees = {}
-local function tryPlaceTree()
-	local x = rng:NextNumber(-165, 165)
-	local z = rng:NextNumber(-165, 165)
-	if math.max(math.abs(x), math.abs(z)) < 22 then
-		return false
-	end
-	if terrainSlope(x, z) > 3 then
-		return false
-	end
-	if (Vector2.new(x, z) - Vector2.new(TOWER_CENTER.X, TOWER_CENTER.Z)).Magnitude < 20 then
-		return false
-	end
-	for _, pos in ipairs(placedTrees) do
-		if (Vector2.new(pos.X, pos.Z) - Vector2.new(x, z)).Magnitude < 7 then
-			return false
-		end
-	end
-	table.insert(placedTrees, Vector3.new(x, 0, z))
-	makeTree(x, z)
-	return true
-end
-
-local placed = 0
-local attempts = 0
-while placed < 160 and attempts < 1200 do
-	attempts += 1
-	if tryPlaceTree() then
-		placed += 1
-	end
-end
-
--- Rocks and bushes ----------------------------------------------------------
-
-for _ = 1, 45 do
-	local x = rng:NextNumber(-165, 165)
-	local z = rng:NextNumber(-165, 165)
-	if math.max(math.abs(x), math.abs(z)) >= 20 then
-		local groundY = terrainHeight(x, z)
-		local s = rng:NextNumber(1.2, 3.2)
-		makePart(
-			forest,
-			Enum.PartType.Ball,
-			Vector3.new(s * rng:NextNumber(1, 1.6), s * 0.7, s),
-			CFrame.new(x, groundY + s * 0.15, z)
-				* CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0),
-			Color3.fromRGB(112, 112, 118),
-			Enum.Material.Slate
-		)
-	end
-end
-
-for _ = 1, 70 do
-	local x = rng:NextNumber(-165, 165)
-	local z = rng:NextNumber(-165, 165)
-	if math.max(math.abs(x), math.abs(z)) >= 19 then
-		local groundY = terrainHeight(x, z)
-		local s = rng:NextNumber(1.4, 2.6)
-		makePart(
-			forest,
-			Enum.PartType.Ball,
-			Vector3.new(s, s * 0.75, s),
-			CFrame.new(x, groundY + s * 0.3, z)
-				* CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0),
-			leafColors[rng:NextInteger(1, #leafColors)],
-			Enum.Material.LeafyGrass
-		)
-	end
-end
-
-forest.Parent = workspace
-]]></ProtectedString>
-				</Properties>
-			</Item>
 		<Item class="Folder" referent="RBX31">
 			<Properties>
 				<string name="Name">Services</string>
@@ -990,7 +440,7 @@ local function waitPhase(length)
 	end
 end
 
-local WORLD_TIMEOUT_SECONDS = 30
+local WORLD_TIMEOUT_SECONDS = 180 -- 1024x1024 generation takes longer than the old fixed world
 
 function GameRunService.Start()
 	folder = Instance.new("Folder")
@@ -1001,17 +451,22 @@ function GameRunService.Start()
 	publish()
 
 	task.spawn(function()
-		-- GeneratingWorld: until MapSetup's runtime world exists.
-		-- MapSetup parents its Forest folder last; fall back to a
-		-- timeout so a generation failure can never soft-lock a run.
+		-- GeneratingWorld: until WorldGenerationService publishes
+		-- Ready=true on Workspace.GeneratedWorld (Phase 3 contract;
+		-- replaces the old Forest-folder wait). Fall back to a timeout
+		-- so a generation failure can never soft-lock a run.
 		transitionTo("GeneratingWorld")
 		local waited = 0
-		while not workspace:FindFirstChild("Forest") and waited < WORLD_TIMEOUT_SECONDS do
-			task.wait(0.25)
-			waited += 0.25
+		local function worldReady()
+			local generated = workspace:FindFirstChild("GeneratedWorld")
+			return generated ~= nil and generated:GetAttribute("Ready") == true
 		end
-		if not workspace:FindFirstChild("Forest") then
-			warn("[GameRun] world generation timed out; continuing without Forest folder")
+		while not worldReady() and waited < WORLD_TIMEOUT_SECONDS do
+			task.wait(0.5)
+			waited += 0.5
+		end
+		if not worldReady() then
+			warn("[GameRun] world generation timed out; continuing without a ready world")
 		end
 
 		-- WaitingForPlayers: at least one player present.
@@ -1116,6 +571,512 @@ return MovementStateService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX35">
+				<Properties>
+					<string name="Name">WorldGenerationService</string>
+					<ProtectedString name="Source"><![CDATA[-- WorldGenerationService (server, Phase 3): generates the whole run
+-- world from one server seed at Play/start (MASTER_PLAN Phase 3):
+--   1. seed resolution (DevSettings.WorldSeedOverride attribute wins,
+--      else a fresh random seed) + generator version stamped on the
+--      GeneratedWorld folder attributes
+--   2. terrain (1024x1024, seeded math.noise heights, flat campsite
+--      clearing blended in, mountain rim at the edges), in chunks with
+--      yields so the server never freezes
+--   3. campsite (starter cabin, unlit fire pit, crates) on flat ground
+--   4. landmark POIs in the outer ring (ruined cabins, abandoned camp,
+--      watchtower, supply cache) with separation/slope validation
+--   5. vegetation/rocks/bushes from per-chunk deterministic RNG streams
+--   6. validation (flat campsite, POI minimum, starter trees) published
+--      as attributes; "Ready" attribute is the GameRunService signal
+--
+-- Same seed + GeneratorVersion reproduces the same initial layout:
+-- every random choice comes from a Random.new() seeded by
+-- WorldGen.chunkStreamSeed(worldSeed, chunk, stream). Terrain heights
+-- are a pure function of (x, z, seed). This replaces MapSetup (fixed
+-- 340x340 world + climb tower + height scoreboard, retired in Phase 3).
+
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+local WorldGen = require(Shared:WaitForChild("Utilities"):WaitForChild("WorldGen"))
+
+local W = RunConfig.WorldGen
+local WorldGenerationService = {}
+
+local worldSeed = 0
+local noiseSeed = 0
+local generated = nil
+local campsiteFolder = nil
+local landmarksFolder = nil
+local vegetationFolder = nil
+local poiPositions = {} -- {X=, Z=} tables, for spacing checks
+local treePositions = {}
+
+local function terrainHeight(x, z)
+	local d = math.sqrt(x * x + z * z)
+	local blend = WorldGen.campsiteBlend(d, W.CampsiteFlatRadius, W.CampsiteBlendRadius)
+	local height = 5.5 * math.noise(x * 0.012, z * 0.012, noiseSeed)
+		+ 2.4 * math.noise(x * 0.045, z * 0.045, noiseSeed + 13)
+		+ 0.8 * math.noise(x * 0.11, z * 0.11, noiseSeed + 29)
+	height *= blend
+	if d > W.RimStartDistance then
+		height += (d - W.RimStartDistance) * W.RimRisePerStud
+	end
+	return height
+end
+
+local function terrainSlope(x, z)
+	local h = terrainHeight(x, z)
+	return math.abs(terrainHeight(x + W.TerrainStep, z) - h)
+		+ math.abs(terrainHeight(x, z + W.TerrainStep) - h)
+end
+
+-- Part helper: properties first, parent last (one replication insert).
+local function makePart(parent, shape, size, cframe, color, material)
+	local part = Instance.new("Part")
+	part.Shape = shape
+	part.Size = size
+	part.CFrame = cframe
+	part.Color = color
+	part.Material = material
+	part.Anchored = true
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = parent
+	return part
+end
+
+local function styleSpawnAndLighting()
+	local function style(part, color, material)
+		part.Color = color
+		part.Material = material
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+	end
+	local spawn = workspace:WaitForChild("SpawnLocation")
+	style(spawn, Color3.fromRGB(205, 210, 198), Enum.Material.Concrete)
+	local underlay = workspace:FindFirstChild("Underlay")
+	if underlay and underlay:IsA("BasePart") then
+		style(underlay, Color3.fromRGB(62, 48, 36), Enum.Material.Mud)
+	end
+
+	-- Fixed daytime look inherited from MapSetup; TimeService (Phase 4)
+	-- owns the day/night cycle from here.
+	Lighting.ClockTime = 13.5
+	Lighting.Brightness = 2.2
+	Lighting.Ambient = Color3.fromRGB(70, 72, 82)
+	Lighting.OutdoorAmbient = Color3.fromRGB(110, 120, 140)
+	Lighting.EnvironmentDiffuseScale = 0.45
+	Lighting.EnvironmentSpecularScale = 0.45
+	if not Lighting:FindFirstChildOfClass("Atmosphere") then
+		local atmosphere = Instance.new("Atmosphere")
+		atmosphere.Density = 0.22
+		atmosphere.Offset = 0.15
+		atmosphere.Color = Color3.fromRGB(170, 200, 190)
+		atmosphere.Decay = Color3.fromRGB(90, 110, 105)
+		atmosphere.Glare = 0.1
+		atmosphere.Haze = 1.2
+		atmosphere.Parent = Lighting
+	end
+	if not workspace.Terrain:FindFirstChildOfClass("Clouds") then
+		local clouds = Instance.new("Clouds")
+		clouds.Density = 0.35
+		clouds.Parent = workspace.Terrain
+	end
+end
+
+local function generateTerrain()
+	local terrain = workspace.Terrain
+	terrain:Clear()
+	local step = W.TerrainStep
+	local half = W.WorldHalf
+	local bottom = W.TerrainBottom
+	local columns = 0
+	for gx = -half, half - step, step do
+		for gz = -half, half - step, step do
+			local x = gx + step / 2
+			local z = gz + step / 2
+			local top = terrainHeight(x, z)
+			local material = terrainSlope(x, z) > 3.2 and Enum.Material.Rock or Enum.Material.Grass
+			terrain:FillBlock(
+				CFrame.new(x, (bottom + top) / 2, z),
+				Vector3.new(step, top - bottom, step),
+				material
+			)
+			columns += 1
+			if columns % W.GenerationYieldEveryColumns == 0 then
+				task.wait()
+			end
+		end
+	end
+	return columns
+end
+
+-- Structures ---------------------------------------------------------------
+
+local WOOD = Color3.fromRGB(120, 80, 45)
+local DARK_WOOD = Color3.fromRGB(84, 55, 28)
+local ROOF_COLOR = Color3.fromRGB(90, 60, 40)
+local STONE_COLOR = Color3.fromRGB(112, 112, 118)
+
+local function makeCabin(parent, name, x, y, z, yaw, broken)
+	local model = Instance.new("Model")
+	model.Name = name
+	local base = CFrame.new(x, y, z) * CFrame.Angles(0, yaw, 0)
+	local wallColor = broken and Color3.fromRGB(96, 74, 52) or WOOD
+	local function p(shape, size, offset, color, material, rot)
+		local cf = base * CFrame.new(offset)
+		if rot then
+			cf *= rot
+		end
+		return makePart(model, shape, size, cf, color, material)
+	end
+	-- Floor and walls (door opening 3 wide, lintel bottom at y=7).
+	p(Enum.PartType.Block, Vector3.new(12, 0.5, 10), Vector3.new(0, 0.25, 0), WOOD, Enum.Material.WoodPlanks)
+	p(Enum.PartType.Block, Vector3.new(12, 8, 0.6), Vector3.new(0, 4.5, -4.7), wallColor, Enum.Material.Wood)
+	p(Enum.PartType.Block, Vector3.new(0.6, 8, 10), Vector3.new(-5.7, 4.5, 0), wallColor, Enum.Material.Wood)
+	p(Enum.PartType.Block, Vector3.new(0.6, 8, 10), Vector3.new(5.7, 4.5, 0), wallColor, Enum.Material.Wood)
+	p(Enum.PartType.Block, Vector3.new(4.5, 8, 0.6), Vector3.new(-3.75, 4.5, 4.7), wallColor, Enum.Material.Wood)
+	p(Enum.PartType.Block, Vector3.new(4.5, 8, 0.6), Vector3.new(3.75, 4.5, 4.7), wallColor, Enum.Material.Wood)
+	p(Enum.PartType.Block, Vector3.new(3, 1.5, 0.6), Vector3.new(0, 7.75, 4.7), wallColor, Enum.Material.Wood)
+	-- Roof slabs (broken variant tilts one slab extra).
+	p(Enum.PartType.Block, Vector3.new(13.5, 0.4, 6.2), Vector3.new(0, 9.4, -2.5), ROOF_COLOR, Enum.Material.Wood, CFrame.Angles(math.rad(-38), 0, 0))
+	p(Enum.PartType.Block, Vector3.new(13.5, 0.4, 6.2), Vector3.new(0, 9.4, 2.5), ROOF_COLOR, Enum.Material.Wood, CFrame.Angles(math.rad(broken and 52 or 38), 0, 0))
+	-- Chimney + dark window insets.
+	p(Enum.PartType.Block, Vector3.new(1.2, 2.4, 1.2), Vector3.new(3.5, 10.2, -1.5), STONE_COLOR, Enum.Material.Slate)
+	p(Enum.PartType.Block, Vector3.new(0.2, 2, 2.4), Vector3.new(-6.05, 5, -1), Color3.fromRGB(20, 22, 28), Enum.Material.SmoothPlastic)
+	if broken then
+		p(Enum.PartType.Cylinder, Vector3.new(8, 0.7, 0.7), Vector3.new(2, 0.4, 7.5), DARK_WOOD, Enum.Material.Wood, CFrame.Angles(0, math.rad(80), math.rad(90)))
+	end
+	model.Parent = parent
+	return model
+end
+
+local function makeCamp(parent, name, x, y, z, yaw)
+	local model = Instance.new("Model")
+	model.Name = name
+	local base = CFrame.new(x, y, z) * CFrame.Angles(0, yaw, 0)
+	local function p(shape, size, offset, color, material, rot)
+		local cf = base * CFrame.new(offset)
+		if rot then
+			cf *= rot
+		end
+		return makePart(model, shape, size, cf, color, material)
+	end
+	-- Two A-frame tents.
+	for _, tentX in ipairs({ -5, 5 }) do
+		p(Enum.PartType.Block, Vector3.new(5, 0.3, 7), Vector3.new(tentX - 1.4, 2.0, 0), Color3.fromRGB(150, 120, 80), Enum.Material.Fabric, CFrame.Angles(0, 0, math.rad(52)))
+		p(Enum.PartType.Block, Vector3.new(5, 0.3, 7), Vector3.new(tentX + 1.4, 2.0, 0), Color3.fromRGB(150, 120, 80), Enum.Material.Fabric, CFrame.Angles(0, 0, math.rad(-52)))
+	end
+	-- Fire pit (unlit in Phase 3; CampfireService lights it in Phase 6).
+	for i = 1, 8 do
+		local a = (i / 8) * math.pi * 2
+		p(Enum.PartType.Ball, Vector3.new(0.9, 0.7, 0.9), Vector3.new(math.cos(a) * 2.1, 0.3, math.sin(a) * 2.1), STONE_COLOR, Enum.Material.Slate)
+	end
+	for i = 1, 3 do
+		p(Enum.PartType.Cylinder, Vector3.new(2.6, 0.35, 0.35), Vector3.new(0, 0.35, 0), DARK_WOOD, Enum.Material.Wood, CFrame.Angles(0, math.rad(i * 60), math.rad(90)))
+	end
+	-- Log seats.
+	p(Enum.PartType.Cylinder, Vector3.new(4, 0.7, 0.7), Vector3.new(0, 0.4, 3.6), WOOD, Enum.Material.Wood, CFrame.Angles(0, 0, math.rad(90)))
+	model.Parent = parent
+	return model
+end
+
+local function makeWatchtower(parent, name, x, y, z, yaw)
+	local model = Instance.new("Model")
+	model.Name = name
+	local base = CFrame.new(x, y, z) * CFrame.Angles(0, yaw, 0)
+	local spinZ = CFrame.Angles(0, 0, math.rad(90))
+	local function p(shape, size, offset, color, material, rot)
+		local cf = base * CFrame.new(offset)
+		if rot then
+			cf *= rot
+		end
+		return makePart(model, shape, size, cf, color, material)
+	end
+	for _, sx in ipairs({ -2.4, 2.4 }) do
+		for _, sz in ipairs({ -2.4, 2.4 }) do
+			p(Enum.PartType.Cylinder, Vector3.new(10, 0.6, 0.6), Vector3.new(sx, 5, sz), DARK_WOOD, Enum.Material.Wood, spinZ)
+		end
+	end
+	p(Enum.PartType.Block, Vector3.new(7, 0.5, 7), Vector3.new(0, 10.2, 0), WOOD, Enum.Material.WoodPlanks)
+	for _, side in ipairs({ -3.3, 3.3 }) do
+		p(Enum.PartType.Block, Vector3.new(7, 0.3, 0.3), Vector3.new(0, 11.4, side), DARK_WOOD, Enum.Material.Wood)
+		p(Enum.PartType.Block, Vector3.new(0.3, 0.3, 7), Vector3.new(side, 11.4, 0), DARK_WOOD, Enum.Material.Wood)
+	end
+	p(Enum.PartType.Block, Vector3.new(8.5, 0.35, 5), Vector3.new(0, 13.6, -1.8), ROOF_COLOR, Enum.Material.Wood, CFrame.Angles(math.rad(30), 0, 0))
+	p(Enum.PartType.Block, Vector3.new(8.5, 0.35, 5), Vector3.new(0, 13.6, 1.8), ROOF_COLOR, Enum.Material.Wood, CFrame.Angles(math.rad(-30), 0, 0))
+	for rung = 1, 8 do
+		p(Enum.PartType.Block, Vector3.new(1.8, 0.25, 0.25), Vector3.new(0, rung * 1.15, 3.1), WOOD, Enum.Material.Wood)
+	end
+	model.Parent = parent
+	return model
+end
+
+local function makeSupplyCache(parent, name, x, y, z, yaw)
+	local model = Instance.new("Model")
+	model.Name = name
+	local base = CFrame.new(x, y, z) * CFrame.Angles(0, yaw, 0)
+	local function p(shape, size, offset, color, material, rot)
+		local cf = base * CFrame.new(offset)
+		if rot then
+			cf *= rot
+		end
+		return makePart(model, shape, size, cf, color, material)
+	end
+	p(Enum.PartType.Block, Vector3.new(2.2, 2.2, 2.2), Vector3.new(-1.4, 1.1, 0), WOOD, Enum.Material.Wood)
+	p(Enum.PartType.Block, Vector3.new(2.2, 2.2, 2.2), Vector3.new(1.2, 1.1, 0.4), WOOD, Enum.Material.Wood, CFrame.Angles(0, math.rad(20), 0))
+	p(Enum.PartType.Block, Vector3.new(1.8, 1.8, 1.8), Vector3.new(-0.6, 3.1, 0.2), DARK_WOOD, Enum.Material.Wood, CFrame.Angles(0, math.rad(-15), 0))
+	p(Enum.PartType.Cylinder, Vector3.new(2.8, 1.4, 1.4), Vector3.new(3.2, 1.4, -0.8), Color3.fromRGB(120, 90, 60), Enum.Material.Wood, CFrame.Angles(0, 0, math.rad(90)))
+	p(Enum.PartType.Block, Vector3.new(4.5, 0.25, 3.5), Vector3.new(0, 0.15, 2.6), Color3.fromRGB(70, 96, 58), Enum.Material.Fabric)
+	model.Parent = parent
+	return model
+end
+
+local POI_BUILDERS = {
+	RuinedCabin = function(parent, name, x, y, z, yaw)
+		return makeCabin(parent, name, x, y, z, yaw, true)
+	end,
+	AbandonedCamp = makeCamp,
+	Watchtower = makeWatchtower,
+	SupplyCache = makeSupplyCache,
+}
+local POI_PLAN = { "RuinedCabin", "AbandonedCamp", "Watchtower", "SupplyCache", "RuinedCabin" }
+
+local function buildCampsite()
+	-- Starter cabin + unlit fire pit + crates near the spawn platform.
+	-- Positions are fixed by design (guaranteed starter layout, not RNG).
+	makeCabin(campsiteFolder, "StarterCabin", 17, 0, -13, math.rad(25), false)
+	local pit = makeCamp(campsiteFolder, "CampfirePit", 7, 0, 7, 0)
+	pit:SetAttribute("Unlit", true)
+	makeSupplyCache(campsiteFolder, "StarterCrates", 11, 0, -4, math.rad(-30))
+end
+
+local function placeLandmarks()
+	local rng = Random.new(WorldGen.chunkStreamSeed(worldSeed, 0, 0, WorldGen.Stream.Landmarks))
+	local placed = 0
+	for slot, poiType in ipairs(POI_PLAN) do
+		local builder = POI_BUILDERS[poiType]
+		local done = false
+		for _ = 1, 200 do
+			local angle = rng:NextNumber(0, math.pi * 2)
+			local dist = rng:NextNumber(W.PoiRingMinDistance, W.PoiRingMaxDistance)
+			local x = math.cos(angle) * dist
+			local z = math.sin(angle) * dist
+			if WorldGen.isInsideWorld(x, z, W.WorldHalf, 24)
+				and terrainSlope(x, z) < 3.5
+				and WorldGen.spacingOk(x, z, poiPositions, W.PoiMinSeparation) then
+				local name = poiType .. slot
+				local model = builder(landmarksFolder, name, x, terrainHeight(x, z), z, rng:NextNumber(0, math.pi * 2))
+				model:SetAttribute("PoiType", poiType)
+				table.insert(poiPositions, { X = x, Z = z })
+				placed += 1
+				done = true
+				break
+			end
+		end
+		if not done then
+			warn(string.format("[WorldGen] POI slot %d (%s) could not be placed after 200 attempts", slot, poiType))
+		end
+	end
+	return placed
+end
+
+-- Vegetation -----------------------------------------------------------------
+
+local TRUNK_COLORS = {
+	Color3.fromRGB(101, 67, 33),
+	Color3.fromRGB(84, 55, 28),
+	Color3.fromRGB(116, 78, 42),
+}
+local LEAF_COLORS = {
+	Color3.fromRGB(52, 96, 44),
+	Color3.fromRGB(64, 116, 52),
+	Color3.fromRGB(44, 82, 38),
+	Color3.fromRGB(76, 128, 58),
+}
+
+local function makeTree(parent, x, z, rng)
+	local groundY = terrainHeight(x, z)
+	local scale = rng:NextNumber(0.85, 1.4)
+	local yaw = rng:NextNumber(0, math.pi * 2)
+	local pine = rng:NextNumber() < 0.45
+	local model = Instance.new("Model")
+	model.Name = "Tree"
+	local trunkHeight = (pine and 7 or 5) * scale
+	makePart(model, Enum.PartType.Cylinder, Vector3.new(trunkHeight, 1.1 * scale, 1.1 * scale),
+		CFrame.new(x, groundY + trunkHeight / 2 - 0.5, z) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		TRUNK_COLORS[rng:NextInteger(1, #TRUNK_COLORS)], Enum.Material.Wood)
+	local leafColor = LEAF_COLORS[rng:NextInteger(1, #LEAF_COLORS)]
+	local topY = groundY + trunkHeight - 0.5
+	if pine then
+		for i = 1, 3 do
+			local t = (i - 1) / 2
+			local radius = (3.4 - t * 1.8) * scale
+			makePart(model, Enum.PartType.Cylinder, Vector3.new(2.6 * scale, radius * 2, radius * 2),
+				CFrame.new(x, topY + (i - 0.5) * 1.8 * scale, z) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(0, 0, math.rad(90)),
+				leafColor, Enum.Material.LeafyGrass)
+		end
+	else
+		for i = 1, 3 do
+			local offset = Vector3.new(rng:NextNumber(-1.2, 1.2) * scale, rng:NextNumber(-0.4, 1.0) * scale, rng:NextNumber(-1.2, 1.2) * scale)
+			local size = Vector3.new(rng:NextNumber(3.6, 5.2) * scale, rng:NextNumber(3.0, 4.2) * scale, rng:NextNumber(3.6, 5.2) * scale)
+			makePart(model, Enum.PartType.Ball, size,
+				CFrame.new(Vector3.new(x, topY + 1.4 * scale, z) + offset) * CFrame.Angles(0, yaw, 0),
+				leafColor, Enum.Material.LeafyGrass)
+		end
+	end
+	model.Parent = parent
+end
+
+local function scatterVegetation()
+	local chunkCount = (W.WorldHalf * 2) / W.ChunkSize
+	local firstChunk = -W.WorldHalf / W.ChunkSize
+	local placedTrees = 0
+	local placedRocks = 0
+	local placedBushes = 0
+	for ci = firstChunk, firstChunk + chunkCount - 1 do
+		for cj = firstChunk, firstChunk + chunkCount - 1 do
+			local originX = -W.WorldHalf + (ci - firstChunk) * W.ChunkSize
+			local originZ = -W.WorldHalf + (cj - firstChunk) * W.ChunkSize
+			local rng = Random.new(WorldGen.chunkStreamSeed(worldSeed, ci, cj, WorldGen.Stream.Vegetation))
+
+			for _ = 1, W.TreeAttemptsPerChunk do
+				local x = originX + rng:NextNumber(0, W.ChunkSize)
+				local z = originZ + rng:NextNumber(0, W.ChunkSize)
+				if WorldGen.distance2D(x, z, 0, 0) > W.CampsiteBlendRadius + 6
+					and WorldGen.isInsideWorld(x, z, W.WorldHalf, 16)
+					and terrainSlope(x, z) < 3
+					and WorldGen.spacingOk(x, z, treePositions, 8)
+					and WorldGen.spacingOk(x, z, poiPositions, 12) then
+					makeTree(vegetationFolder, x, z, rng)
+					table.insert(treePositions, { X = x, Z = z })
+					placedTrees += 1
+				end
+			end
+
+			for _ = 1, W.RockAttemptsPerChunk do
+				local x = originX + rng:NextNumber(0, W.ChunkSize)
+				local z = originZ + rng:NextNumber(0, W.ChunkSize)
+				if WorldGen.distance2D(x, z, 0, 0) > W.CampsiteBlendRadius
+					and WorldGen.spacingOk(x, z, poiPositions, 10) then
+					local s = rng:NextNumber(1.2, 3.2)
+					makePart(vegetationFolder, Enum.PartType.Ball,
+						Vector3.new(s * rng:NextNumber(1, 1.6), s * 0.7, s),
+						CFrame.new(x, terrainHeight(x, z) + s * 0.15, z) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0),
+						STONE_COLOR, Enum.Material.Slate)
+					placedRocks += 1
+				end
+			end
+
+			for _ = 1, W.BushAttemptsPerChunk do
+				local x = originX + rng:NextNumber(0, W.ChunkSize)
+				local z = originZ + rng:NextNumber(0, W.ChunkSize)
+				if WorldGen.distance2D(x, z, 0, 0) > W.CampsiteBlendRadius
+					and WorldGen.spacingOk(x, z, poiPositions, 10) then
+					local s = rng:NextNumber(1.4, 2.6)
+					makePart(vegetationFolder, Enum.PartType.Ball,
+						Vector3.new(s, s * 0.75, s),
+						CFrame.new(x, terrainHeight(x, z) + s * 0.3, z) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0),
+						LEAF_COLORS[rng:NextInteger(1, #LEAF_COLORS)], Enum.Material.LeafyGrass)
+					placedBushes += 1
+				end
+			end
+			task.wait()
+		end
+	end
+	return placedTrees, placedRocks, placedBushes
+end
+
+local function validateWorld(poiPlaced, placedTrees)
+	-- Campsite must be flat inside the flat radius.
+	local flatOk = true
+	for ring = 0, W.CampsiteFlatRadius, 8 do
+		for k = 1, 8 do
+			local a = (k / 8) * math.pi * 2
+			if math.abs(terrainHeight(math.cos(a) * ring, math.sin(a) * ring)) > 0.01 then
+				flatOk = false
+			end
+		end
+	end
+	local starterTrees = 0
+	for _, pos in ipairs(treePositions) do
+		if WorldGen.distance2D(pos.X, pos.Z, 0, 0) <= W.StarterResourceRadius then
+			starterTrees += 1
+		end
+	end
+	local poisOk = poiPlaced >= W.PoiMinPlaced
+	local resourcesOk = starterTrees >= W.MinStarterTrees
+	local passed = flatOk and poisOk and resourcesOk
+	generated:SetAttribute("CampsiteFlatOk", flatOk)
+	generated:SetAttribute("StarterTrees", starterTrees)
+	generated:SetAttribute("PoiPlaced", poiPlaced)
+	generated:SetAttribute("TreeCount", placedTrees)
+	generated:SetAttribute("ValidationPassed", passed)
+	if not passed then
+		warn(string.format(
+			"[WorldGen] validation FAILED (flat=%s pois=%d starterTrees=%d)",
+			tostring(flatOk), poiPlaced, starterTrees))
+	end
+	return passed
+end
+
+local function resolveSeed()
+	local devSettings = ReplicatedStorage:FindFirstChild("DevSettings")
+	if devSettings then
+		local override = Validate.number(devSettings:GetAttribute("WorldSeedOverride"), 1, 1e9)
+		if override then
+			return math.floor(override)
+		end
+	end
+	return Random.new():NextInteger(1, 999999999)
+end
+
+function WorldGenerationService.Start()
+	task.spawn(function()
+		worldSeed = resolveSeed()
+		noiseSeed = worldSeed % 100000
+
+		generated = Instance.new("Folder")
+		generated.Name = "GeneratedWorld"
+		campsiteFolder = Instance.new("Folder")
+		campsiteFolder.Name = "Campsite"
+		landmarksFolder = Instance.new("Folder")
+		landmarksFolder.Name = "Landmarks"
+		vegetationFolder = Instance.new("Folder")
+		vegetationFolder.Name = "Vegetation"
+		campsiteFolder.Parent = generated
+		landmarksFolder.Parent = generated
+		vegetationFolder.Parent = generated
+		generated:SetAttribute("WorldSeed", worldSeed)
+		generated:SetAttribute("GeneratorVersion", W.GeneratorVersion)
+		generated:SetAttribute("Ready", false)
+		generated.Parent = workspace
+
+		styleSpawnAndLighting()
+		local columns = generateTerrain()
+		buildCampsite()
+		local poiPlaced = placeLandmarks()
+		local trees, rocks, bushes = scatterVegetation()
+		local passed = validateWorld(poiPlaced, trees)
+		generated:SetAttribute("TerrainColumns", columns)
+		generated:SetAttribute("RockCount", rocks)
+		generated:SetAttribute("BushCount", bushes)
+		generated:SetAttribute("Ready", true)
+
+		print(string.format(
+			"[ForgottenForest] WorldGen ready seed=%d gen=%d columns=%d pois=%d trees=%d rocks=%d bushes=%d validation=%s",
+			worldSeed, W.GeneratorVersion, columns, poiPlaced, trees, rocks, bushes, tostring(passed)))
+	end)
+end
+
+return WorldGenerationService
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 			<Item class="Script" referent="RBX34">
 				<Properties>
@@ -1123,8 +1084,8 @@ return MovementStateService
 					<ProtectedString name="Source"><![CDATA[-- ServerBootstrap: single server entry point for Phase 1 architecture.
 -- Ensures the Remotes folder/remote exist (build.py also pre-creates
 -- them in the place file; this is the runtime guarantee), then starts
--- services in dependency order. MapSetup remains a standalone Script
--- and is untouched by this bootstrap.
+-- services in dependency order. Phase 3: WorldGenerationService
+-- replaces the retired MapSetup script.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -1148,12 +1109,14 @@ end
 
 local Services = ServerScriptService:WaitForChild("Services")
 local MovementStateService = require(Services:WaitForChild("MovementStateService"))
+local WorldGenerationService = require(Services:WaitForChild("WorldGenerationService"))
 local GameRunService = require(Services:WaitForChild("GameRunService"))
 
 MovementStateService.Init(movementRemote)
+WorldGenerationService.Start()
 GameRunService.Start()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, GameRunService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, WorldGenerationService, GameRunService)")
 ]]></ProtectedString>
 				</Properties>
 			</Item>

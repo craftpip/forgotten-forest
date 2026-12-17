@@ -57,4 +57,31 @@ RunConfig.MovementNoise = {
 -- lengths (1 = real time; 0.01 = fast dev/test cycles). Default 1.
 RunConfig.GameRunFolderName = "GameRun"
 
+-- Procedural world (MASTER_PLAN Phase 3). Prototype size 1024x1024;
+-- expand only after performance testing. Logical chunk 128x128.
+-- GeneratorVersion is stored with every world seed: the same seed +
+-- version must reproduce the same initial layout.
+RunConfig.WorldGen = {
+	GeneratorVersion = 1,
+	WorldHalf = 512, -- world spans [-512, 512] on X and Z
+	ChunkSize = 128,
+	TerrainStep = 8, -- terrain column size (studs); lower = finer/slower
+	TerrainBottom = -6,
+	CampsiteFlatRadius = 26, -- fully flat clearing around spawn
+	CampsiteBlendRadius = 38, -- heights blend back in by this distance
+	RimStartDistance = 420, -- mountain rim rises beyond this
+	RimRisePerStud = 0.25,
+	PoiRingMinDistance = 110, -- landmarks live outside the starter ring
+	PoiRingMaxDistance = 420,
+	PoiMinSeparation = 90,
+	PoiTargetCount = 5,
+	PoiMinPlaced = 4, -- validation minimum
+	TreeAttemptsPerChunk = 14,
+	RockAttemptsPerChunk = 3,
+	BushAttemptsPerChunk = 5,
+	StarterResourceRadius = 170,
+	MinStarterTrees = 20, -- validation: reachable starting wood/cover
+	GenerationYieldEveryColumns = 800,
+}
+
 return RunConfig

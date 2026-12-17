@@ -61,7 +61,7 @@ local function waitPhase(length)
 	end
 end
 
-local WORLD_TIMEOUT_SECONDS = 30
+local WORLD_TIMEOUT_SECONDS = 180 -- 1024x1024 generation takes longer than the old fixed world
 
 function GameRunService.Start()
 	folder = Instance.new("Folder")
@@ -72,17 +72,22 @@ function GameRunService.Start()
 	publish()
 
 	task.spawn(function()
-		-- GeneratingWorld: until MapSetup's runtime world exists.
-		-- MapSetup parents its Forest folder last; fall back to a
-		-- timeout so a generation failure can never soft-lock a run.
+		-- GeneratingWorld: until WorldGenerationService publishes
+		-- Ready=true on Workspace.GeneratedWorld (Phase 3 contract;
+		-- replaces the old Forest-folder wait). Fall back to a timeout
+		-- so a generation failure can never soft-lock a run.
 		transitionTo("GeneratingWorld")
 		local waited = 0
-		while not workspace:FindFirstChild("Forest") and waited < WORLD_TIMEOUT_SECONDS do
-			task.wait(0.25)
-			waited += 0.25
+		local function worldReady()
+			local generated = workspace:FindFirstChild("GeneratedWorld")
+			return generated ~= nil and generated:GetAttribute("Ready") == true
 		end
-		if not workspace:FindFirstChild("Forest") then
-			warn("[GameRun] world generation timed out; continuing without Forest folder")
+		while not worldReady() and waited < WORLD_TIMEOUT_SECONDS do
+			task.wait(0.5)
+			waited += 0.5
+		end
+		if not worldReady() then
+			warn("[GameRun] world generation timed out; continuing without a ready world")
 		end
 
 		-- WaitingForPlayers: at least one player present.
