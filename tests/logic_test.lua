@@ -129,6 +129,14 @@ local function newInstance(className)
 	rawset(self, "ClassName", className)
 	rawset(self, "Name", className)
 	rawset(self, "Children", {})
+	if className == "TextButton" then
+		rawset(self, "MouseButton1Click", {
+			handlers = {},
+			Connect = function(signal, fn)
+				table.insert(signal.handlers, fn)
+			end,
+		})
+	end
 	return self
 end
 
@@ -468,6 +476,20 @@ check(Humanoid.WalkSpeed == 16, "walk speed is 16")
 check(Humanoid.JumpPower == 58, "jump power is 58")
 check(PlayerGui:FindFirstChild("MovementHUD") ~= nil, "HUD created")
 check(root:FindFirstChild("StepSound") ~= nil, "foot-synced step sound created")
+do
+	local hud = PlayerGui:FindFirstChild("MovementHUD")
+	local buttonCount = 0
+	for _, child in ipairs(hud:GetChildren()) do
+		if child.ClassName == "TextButton" then
+			buttonCount = buttonCount + 1
+		end
+	end
+	check(buttonCount >= 4, "touch buttons created (DASH/CROUCH/SPRINT/CAMERA)")
+end
+press(Enum.KeyCode.V)
+check(Player.CameraMode == Enum.CameraMode.LockFirstPerson, "V toggles to first person")
+press(Enum.KeyCode.V)
+check(Player.CameraMode == Enum.CameraMode.Classic, "V toggles back to third person")
 
 print("2. idle")
 step(10)
@@ -483,42 +505,48 @@ check(Camera.FieldOfView > 72, "fov widens while sprinting")
 local animSpeed = Animator.Tracks[1].Speed
 check(animSpeed == 1.6, "run animation sped up to 1.6x")
 
-print("4. slide")
-press(Enum.KeyCode.C)
-check(Humanoid.JumpPower == 0, "jump disabled during slide")
-check(Humanoid.States and Humanoid.States[Enum.HumanoidStateType.Jumping] == false, "jumping state disabled during slide")
-check(Humanoid.HipHeight < 1, "body dropped toward ground")
-check(waist.C0 ~= originalWaistC0, "slide pose applied to Waist")
-local dustEmitter = findClass(root, "ParticleEmitter")
-check(dustEmitter and dustEmitter.Enabled == true, "slide dust enabled")
-check(Humanoid.WalkSpeed == 34, "slide starts at sprint speed (no boost)")
+print("4. dash (Phase 2: dash only, slide removed)")
+press(Enum.KeyCode.Q)
+check(Humanoid.JumpPower == 0, "jump disabled during dash")
+check(Humanoid.States and Humanoid.States[Enum.HumanoidStateType.Jumping] == false, "jumping state disabled during dash")
+check(Humanoid.HipHeight == 2, "dash is upright (no hip drop like the old slide)")
+check(waist.C0 == originalWaistC0, "no slide pose during dash")
+check(findClass(root, "ParticleEmitter") == nil, "no slide dust during dash")
+check(Humanoid.WalkSpeed == 45, "dash bursts to 45 from sprint")
 local startSpeed = Humanoid.WalkSpeed
 
-step(20)
-check(Humanoid.WalkSpeed < startSpeed, "slide decelerates")
-check(Humanoid.WalkSpeed > 12, "slide still moving")
-check(Humanoid.CameraOffset.Y < -1, "camera drops during slide")
-check(Animator.Tracks[1].Weight == 0.001, "run animation faded out during slide")
+step(10)
+check(Humanoid.WalkSpeed < startSpeed, "dash decelerates")
+check(Humanoid.WalkSpeed > 16, "dash still above walk speed")
+check(Humanoid.CameraOffset.Y > -0.1, "no camera drop during dash")
+check(Animator.Tracks[1].Weight == 1 and Animator.Tracks[1].Speed == 1.9, "gait runs fast during dash")
 
-print("5. slide ends")
-step(40)
+print("5. dash ends")
+step(30)
 check(Humanoid.JumpPower == 58, "jump restored")
 check(Humanoid.States[Enum.HumanoidStateType.Jumping] == true, "jumping state re-enabled")
-check(math.abs(Humanoid.HipHeight - 2) < 0.001, "hip height restored")
-check(waist.C0 == originalWaistC0, "slide pose cleared")
-check(dustEmitter.Enabled == false, "slide dust disabled")
+check(math.abs(Humanoid.HipHeight - 2) < 0.001, "hip height unchanged")
+check(waist.C0 == originalWaistC0, "pose untouched by dash")
 check(Humanoid.WalkSpeed == 34, "back to sprint speed with shift held")
-check(Animator.Tracks[1].Weight == 1, "run animation restored")
+check(Animator.Tracks[1].Weight == 1, "run animation weight restored")
 
-print("6. slide requires sprinting")
+print("6. dash gating: old C key gone, stationary no-op, walking dash works")
 release(Enum.KeyCode.LeftShift)
 step(10)
 check(Humanoid.WalkSpeed == 16, "walk speed when not sprinting")
 Humanoid.MoveDirection = Vector3.zero
 step(2)
 press(Enum.KeyCode.C)
-check(Humanoid.JumpPower == 58, "C does nothing when not sprinting")
-check(Humanoid.HipHeight == 2, "hip height untouched when not sprinting")
+check(Humanoid.JumpPower == 58, "C (old slide key) does nothing")
+press(Enum.KeyCode.Q)
+check(Humanoid.JumpPower == 58, "Q does nothing while stationary")
+check(Humanoid.HipHeight == 2, "hip height untouched when not dashing")
+step(30) -- clear dash cooldown from scenario 4/5
+Humanoid.MoveDirection = vec3(0, 0, -1)
+press(Enum.KeyCode.Q)
+check(Humanoid.JumpPower == 0 and Humanoid.WalkSpeed == 45, "dash works while walking (not sprint-only)")
+step(40)
+check(Humanoid.JumpPower == 58 and Humanoid.WalkSpeed == 16, "walk dash ends back at walk speed")
 
 print("7. crouch")
 release(Enum.KeyCode.LeftShift)
@@ -542,8 +570,8 @@ check(Animator.Tracks[2].Weight == 0.55, "crouch-walk blends WalkAnim")
 check(Animator.Tracks[2].Speed == 0.5, "crouch-walk slows WalkAnim")
 check(Animator.Tracks[1].Weight == 0.55 and Animator.Tracks[1].Speed == 0.5, "crouch-walk blends RunAnim at walk blend")
 
-press(Enum.KeyCode.C)
-check(Humanoid.JumpPower == 58 and Humanoid.WalkSpeed == 8, "cannot slide while crouching")
+press(Enum.KeyCode.Q)
+check(Humanoid.JumpPower == 58 and Humanoid.WalkSpeed == 8, "cannot dash while crouching")
 
 Humanoid.MoveDirection = Vector3.zero
 step(2)

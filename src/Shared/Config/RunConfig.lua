@@ -47,7 +47,7 @@ RunConfig.MovementNoise = {
 	walk = 1.0,
 	sprint = 2.0,
 	crouch = 0.25,
-	slide = 3.0, -- dash pulse
+	dash = 3.0, -- dash pulse (Phase 2: dash only, slide removed)
 	airborne = 1.0, -- Phase 1 placeholder; refined with perception in Phase 8
 	dead = 0,
 }

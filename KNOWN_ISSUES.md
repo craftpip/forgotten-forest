@@ -2,27 +2,21 @@
 
 Severity: Critical (blocks play/progress) · Major (feature wrong/missing vs. plan) · Minor (confusing/limited, workaround exists) · Info.
 
-## KI-01 — "Sprint-dashing" in the plan is the sprint-slide; there is no separate dash ability
+## KI-01 — RESOLVED (Phase 2): dash only, slide removed
 
-- **Severity:** Major (design definition, Phase 2)
-- **Found:** Phase 0 inspection of `src/MovementClient.client.lua`.
-- **Detail:** MASTER_PLAN Phase 2/7 refers to "sprint-dashing" and a dash for evasion (plan §2.4 proposes `Q` / right shoulder). The source implements exactly one burst move: pressing `C` while sprinting starts a **slide** — WalkSpeed 34 decaying to 14 over 0.8 s, **no speed boost**, jump disabled, 25 stamina, 0.6 s post-slide cooldown. There is no double-tap, dedicated dash key, i-frame, or directional dash.
-- **Impact:** Phase 2 must decide: keep slide-only (preserve source behaviour) and map plan "dash" language onto it, or add a distinct dash. Do not assume they are the same thing in tests.
-- **Workaround/status:** Documented here and in ARCHITECTURE.md. Open decision for Phase 2.
+- **Severity:** Major (design definition) — **resolved 2026-12-16 by user decision**
+- **Resolution:** User chose "keep only dash, remove the slide". The sprint-slide (`C` key, hip drop, pose, dust, gait fade) was removed entirely and replaced with an upright dash: `Q` / gamepad R1 / touch DASH while moving (walk or sprint), grounded, not crouched, stamina ≥ 25; WalkSpeed 45 → 16 over 0.45 s, then 0.6 s cooldown; jump disabled during the burst. Verified headless + in Studio (Q key and touch-button click; server attribute `dash`, noise 3). The `C` key and `slide` state no longer exist (server rejects `slide` reports — allowlist derives from the noise table).
 
-## KI-02 — Sprint and crouch do not combine: crouch suppresses sprint
+## KI-02 — RESOLVED (Phase 2): sprinting while crouched is not allowed
 
-- **Severity:** Major (design definition, Phase 2)
-- **Found:** Phase 0 inspection + headless test scenario 7.
-- **Detail:** MASTER_PLAN/AGENTS describe "combined sprinting and crouching" / "sprint-crouching" as an existing feature. In the source, holding crouch (Ctrl/`X`) while holding Shift results in crouch speed 8 — sprinting is explicitly disabled while crouched (so Shift cannot stand the player up into a straight-legged run), and sliding while crouched does nothing.
-- **Impact:** Phase 2 acceptance ("sprint-crouching works") needs a precise definition: preserve source behaviour (crouch wins) or introduce a true sprint-crouch speed. Stealth noise model (plan §8.3: crouch 0.25 / walk 1.0 / sprint 2.0 / dash 3.0) depends on this.
-- **Workaround/status:** Source behaviour preserved and verified. Open decision for Phase 2.
+- **Severity:** Major (design definition) — **resolved 2026-12-16 by user decision** ("no, cannot sprint when crouch")
+- **Resolution:** Source behaviour confirmed as the design: crouch wins — Shift/L3/touch-sprint while crouched does nothing (WalkSpeed stays 8), and dashing while crouched is also refused. Headless scenario 7 + Studio live sample (crouch+shift+W → `crouch`/0.25, WalkSpeed 8, HipHeight 1.168). Master-plan "sprint-crouching" language should be read as these transitions, not a combined speed.
 
-## KI-03 — No first-person/third-person camera toggle exists yet
+## KI-03 — Camera toggle implemented (Phase 2); settings/clipping refinement remains
 
-- **Severity:** Major (missing feature, Phase 2 — not a defect in the inherited sandbox)
-- **Detail:** The client only tweaks the default camera (`CameraOffset` drops, FOV 70/78/88). There is no camera-mode toggle key, sensitivity setting, or first-person clipping handling. Players can manually zoom with Roblox defaults, but the plan's switchable camera (§2.3, key `V` proposed) is unimplemented.
-- **Status:** Phase 2 work. Touch/gamepad camera is engine-default only and untested on hardware.
+- **Severity:** Minor (was Major feature gap)
+- **Detail:** `V` / gamepad D-pad Up / touch CAMERA button now toggles `Player.CameraMode` Classic ↔ LockFirstPerson on the generic default camera (user-approved approach). Verified in Studio (Classic → LockFirstPerson sampled live).
+- **Remaining:** no custom sensitivity/FOV settings UI (engine defaults), first-person avatar-clipping behaviour is engine-default, gamepad D-pad binding untested on hardware. Revisit with Phase 20 settings/accessibility.
 
 ## KI-04 — Movement state is now server-visible; stamina/speeds still client-local
 
@@ -31,11 +25,11 @@ Severity: Critical (blocks play/progress) · Major (feature wrong/missing vs. pl
 - **Impact:** Survival stats (plan Phase 4 requires server-authoritative health/hunger/stamina) still need server budgets; enemy perception must tolerate asserted states until Server Authority or server movement checks exist; anti-cheat must tolerate legitimate sprint 34 / slide speeds.
 - **Status:** Adapter done (Phase 1, verified). Server-authoritative stamina/survival budgets: Phase 4. Movement cross-checks: Phase 21 (or earlier if Server Authority is approved).
 
-## KI-05 — Custom input is keyboard-only; touch and gamepad movement untested
+## KI-05 — Touch/gamepad bindings added (Phase 2) but untested on real hardware
 
-- **Severity:** Major (Phase 2 acceptance)
-- **Detail:** Sprint/crouch/slide are polled from `UserInputService` keyboard state. Mobile buttons (sprint/crouch/dash/interact) and gamepad bindings from plan §2.4 do not exist; the character still moves via Roblox default touch/gamepad controls, but sprint/crouch/slide are unreachable on those devices today.
-- **Status:** Phase 2 work. Also evaluate migrating to the Input Action System (current Roblox best practice; user must enable `Workspace.PlayerScriptsUseInputActionSystem`). Do not claim cross-platform movement works until device/emulator tests pass (see TEST_PLAN.md).
+- **Severity:** Major (Phase 2 acceptance, partially met)
+- **Detail:** Bindings now exist: touch buttons (DASH/CROUCH/SPRINT/CAMERA, toggles for crouch/sprint) and gamepad polling (R1 dash, B crouch, L3 sprint, D-pad Up camera) alongside keyboard. Touch DASH button verified in Studio via synthetic mouse click (dash burst sampled). **No real touchscreen or gamepad hardware test has been run** — gamepad code paths and touch UX (sizes, thumbstick conflicts) remain unverified.
+- **Status:** Input-direction decision recorded (keep polling/generic standard for now; Input Action System deferred — see ARCHITECTURE §5). Do not claim cross-platform movement "works" until device/emulator tests pass (see TEST_PLAN.md).
 
 ## KI-06 — Studio automated playtest cannot capture transient states (jump/slide)
 

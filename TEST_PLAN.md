@@ -66,4 +66,8 @@ All Phase 0 checks in PROGRESS.md passed. Untested at Phase 0 (by design, not ov
 
 ## Phase 1 results (2026-12-16)
 
-See the Phase 1 table in PROGRESS.md. Summary: `phase1_test.lua` 43/43 headless checks pass; movement regression suite unchanged and green; Studio verified bootstrap, run-state progression to Daytime, movement-attribute replication (idle/walk/airborne/crouch with server-derived noise), rejection of invalid remote args (`"flying"`, number, table, boolean), rate-limiting of back-to-back reports, and fast dev cycles via `DevCycleScale=0.01` (multiple physical nights, no illegal-transition warnings). **Not yet verified:** simultaneous 2-client session (KI-11) — scheduled for Phase 2.
+See the Phase 1 table in PROGRESS.md. Summary: `phase1_test.lua` 43/43 headless checks pass; movement regression suite unchanged and green; Studio verified bootstrap, run-state progression to Daytime, movement-attribute replication (idle/walk/airborne/crouch with server-derived noise), rejection of invalid remote args (`"flying"`, number, table, boolean), rate-limiting of back-to-back reports, and fast dev cycles via `DevCycleScale=0.01` (multiple physical nights, no illegal-transition warnings). **Not yet verified:** simultaneous 2-client session (KI-11) — still open after Phase 2.
+
+## Phase 2 results (2026-12-16)
+
+See the Phase 2 table in PROGRESS.md. Summary: dash-only design (slide removed) verified headless (burst/decay/gating/camera/touch-button creation) and in Studio via a client sampler thread — `Q` dash and touch-button dash both sampled at 43.9 max speed with JumpPower 0 mid-burst and server attribute `dash`; camera toggle Classic↔LockFirstPerson sampled live; crouch+shift stays at speed 8; airborne dash refused; console clean. **Not verified:** real touchscreen/gamepad hardware (bindings exist; only synthetic keyboard/mouse used), simultaneous 2-client session (KI-11), custom sensitivity/FOV settings (engine defaults in use).

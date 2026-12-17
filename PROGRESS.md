@@ -1,16 +1,21 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 1 complete)
+Last updated: 2026-12-16 (Phase 2 complete)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 1 — Technical architecture: COMPLETE.**
-Next: Phase 2 (movement/camera/input) — needs user decisions on KI-01/KI-02 definitions and the input-system direction (see Next recommended task). No survival gameplay implemented yet, by design.
+**Phase 2 — Movement, camera and cross-platform controls: COMPLETE (with hardware caveats).**
+User decisions applied: dash-only (slide removed), no sprint while crouched, generic standard camera/input for now (Input Action System / Character Controller Library / Server Authority explained and deferred — see ARCHITECTURE §5). Next: Phase 3 (procedural world). No survival gameplay implemented yet, by design.
 
 ## Completed phases
 
+- [x] **Phase 2 — Movement, camera and cross-platform controls** (user decisions 2026-12-16)
+  - Dash replaces slide entirely (KI-01): upright burst 45→16 over 0.45 s on `Q`/R1/touch-DASH, walk-or-sprint, grounded, not crouched, cost 25, cooldown 0.6 s, jump disabled mid-burst. Slide pose/dust/hip-drop/`C` binding removed; server noise/state renamed `slide`→`dash`.
+  - Sprint-while-crouched refused (KI-02 confirmed as design; dash while crouched also refused).
+  - Camera toggle on the generic default camera: `V` / D-pad Up / touch CAMERA switches Classic ↔ LockFirstPerson (verified live in Studio).
+  - Touch buttons DASH/CROUCH/SPRINT/CAMERA (toggles with tint) + gamepad bindings (R1/B/L3/D-pad Up) in code. Touch DASH verified by synthetic click; **real touch/gamepad hardware untested**; 2-client session (KI-11) still not run.
 - [x] **Phase 1 — Technical architecture**
   - `Shared/Config/RunConfig` mirrors BALANCING.md (cycle 180/15/90/15, campaign shape, max players 5, movement-noise table, remote names/min interval). `Shared/Utilities/Validate` + `RunStateMachine` are pure modules, headless-tested (`tests/phase1_test.lua`, 43 checks).
   - `ServerBootstrap` ensures `Remotes.MovementState`, starts `MovementStateService` (validates type + allowlist, 0.05 s per-player rate limit, derives noise server-side, publishes `MovementState`/`MovementNoise` player attributes, cleans up on PlayerRemoving) and `GameRunService` (authoritative run state machine publishing `State`/`PhysicalNight`/`CampaignDay` on the ReplicatedStorage `GameRun` folder; `DevCycleScale` attribute for fast test cycles).
@@ -37,7 +42,7 @@ Next: Phase 2 (movement/camera/input) — needs user decisions on KI-01/KI-02 de
 
 ## Features in progress
 
-- None. Phase 1 complete; Phase 2 not started (decision gates first).
+- None. Phase 2 complete; Phase 3 not started.
 
 ## Pending features
 
@@ -45,7 +50,7 @@ All of Phases 1–22 in MASTER_PLAN.md. See IMPLEMENTATION_PLAN.md for the full 
 
 ## Blocked features
 
-- None for Phase 2 work in this copy, but two design/input decisions are needed from the user (KI-01 dash-vs-slide definition, KI-02 sprint-crouch definition, and keep-UserInputService vs Input Action System). See Next task.
+- None. Phase 2 decisions were made by the user (dash-only; no sprint-crouch; generic standard camera/input, deeper migrations deferred). Phase 3's tower-removal question (KI-07) should be surfaced before deleting prototype content.
 - Note: live multiplayer teleport/lobby testing (Phase 18) and any publishing require a separately authorized published experience — not a Phase 0/1 blocker.
 
 ## Test results (Phase 0)
@@ -81,14 +86,30 @@ Distinguish clearly: headless = static/logic verification against a mocked Roblo
 | Final-build sanity (after adapter resend tweak + rebuild) | Fresh Studio playtest | Daytime, crouch/0.25 sampled live; console clean |
 | Multi-client (2-player) session | — | **Not run** — MCP playtest is single-client. Replication verified client↔server directly instead (KI-11) |
 
+### Phase 2 results (2026-12-16)
+
+| Test | Method | Result |
+|---|---|---|
+| Headless dash suite (updated scenarios 4–7 + buttons/camera checks) | `lua5.4 tests/logic_test.lua` | **ALL CHECKS PASSED** (dash 45 burst/decay, upright/no dust, C dead, stationary no-op, walk-dash works, no dash/sprint while crouched, V camera toggle both ways, 4 touch buttons exist) |
+| Phase 1 suite (noise `slide`→`dash`) | `lua5.4 tests/phase1_test.lua` | **ALL CHECKS PASSED** |
+| Studio Q-dash (grounded, sampler thread) | Real key input + client sampler | `max=43.9 minJump=0 sawDash=true` — burst sampled mid-dash, server attribute `dash` seen |
+| Studio touch DASH button | Synthetic mouse click on `DashButton` + sampler | `max=43.9 minJump=0 sawDash=true` |
+| Studio camera toggle | `V` key press | `CameraMode Classic → LockFirstPerson` sampled live; toggled back |
+| Studio crouch+shift | `X`+Shift+W held | `crouch`/0.25, WalkSpeed 8, HipHeight 1.168 — sprint refused |
+| Studio dash gating | `Q` while airborne downhill | Correctly refused (grounded-only); sprint FOV 78 sampled |
+| Screenshot | MCP capture | Updated HUD (`Q dash`, `V camera`) + CAMERA/SPRINT/CROUCH/DASH buttons rendered |
+| Console | MCP | Only bootstrap line; no errors |
+| Real touchscreen / gamepad hardware | — | **Not tested** — bindings implemented in code, no device test yet (KI-05) |
+
 ## Known issues
 
 See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source behaviour for "sprint-crouch"/"sprint-dash" (KI-01/KI-02); stamina and speeds are client-local only (KI-04); no first-person toggle code yet (KI-03); climb-tower prototype content needs a Phase 3 keep/remove decision (KI-07).
 
 ## Next recommended task
 
-**Phase 2 — Movement, camera and cross-platform controls** (awaiting go-ahead + decisions):
-1. Decisions needed: (a) dash vs slide — keep slide-only or add distinct dash (KI-01); (b) sprint-crouch definition (KI-02); (c) input direction — keep `UserInputService` polling vs migrate to Input Action System (needs user-set `Workspace.PlayerScriptsUseInputActionSystem = Enabled`), and whether to even evaluate Character Controller Library / Server Authority (both replace inherited movement tech — approval gates).
-2. CameraController: switchable first/third person (V + touch + gamepad), sensitivity/FOV config, collision, reduced shake/bob options.
-3. Touch + gamepad bindings for sprint/crouch/dash/interact; hold/toggle options; device-specific prompts.
-4. Close KI-11: run a true 2-client Studio session (Test tab) to confirm shared run/movement state across clients.
+**Phase 3 — Procedural world generation** (awaiting go-ahead):
+1. WorldGenerationService: per-run server seed, separate RNG streams (terrain/biomes/landmarks/vegetation/resources/loot/encounters), generator version with the seed (plan §3.3).
+2. 1024×1024 prototype (expand only after perf tests), 128-stud logical chunks, central campsite reserve, POI templates, zone 1 first.
+3. Surface the KI-07 decision: remove/replace the climb tower + height scoreboard prototype content as the campsite/generator lands (don't silently delete a whole visible feature without noting it).
+4. Validation harness: seed determinism + campsite/resource/objective reachability checks; chunked generation with yields; keep `GameRunService` world-ready signal working (Forest folder contract or replace it deliberately).
+5. Carry-overs whenever convenient: true 2-client Studio session (KI-11), real touch/gamepad test (KI-05).

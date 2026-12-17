@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 1). Update this file whenever structure, networking or persistence changes.
+Last updated: 2026-12-16 (Phase 2). Update this file whenever structure, networking or persistence changes.
 
 ## 1. Current project structure
 
@@ -67,17 +67,17 @@ Movement state machine (all constants at top of file; preserve behaviour):
 |---|---|---|---|
 | Walk | WASD (engine) | 16 | Default |
 | Sprint | Left/Right Shift while moving | 34 | Drains 24 stamina/s; FOV 70→78; gait tracks 1.6× |
-| Slide ("sprint-dash") | `C` **only while sprinting**, moving, grounded, stamina ≥ 25 | 34 → 14 decay over 0.8 s | Cost 25, then 0.6 s cooldown; jump disabled during; HipHeight 0.6; dust particles; gait weight 0.001. **No speed boost** |
-| Crouch | Ctrl (L/R) or `X` | 8 | HipHeight −0.83; camera −0.6; **sprinting is suppressed while crouched** and sliding is impossible while crouched |
+| Dash (Phase 2, replaces slide) | `Q` / gamepad R1 / touch DASH, while moving (walk or sprint), grounded, not crouched, stamina ≥ 25 | 45 → 16 decay over 0.45 s | Cost 25, then 0.6 s cooldown; jump disabled during burst; upright (no pose/hip-drop/dust — slide removed entirely, `C` key dead); gait 1.9×; FOV +18 |
+| Crouch | Ctrl (L/R), `X`, gamepad B, or touch CROUCH toggle | 8 | HipHeight −0.83; camera −0.6; **sprinting and dashing are impossible while crouched** (user-confirmed Phase 2 rule, KI-02) |
 | Jump | Space (engine) | JumpPower 58 | `UseJumpPower = true` set on spawn |
 | Exhausted | Stamina ≤ 0.001 | sprint blocked until stamina ≥ 40 | Regen 20/s when not sprinting |
 
 Details that must not be broken when extending (from source notes + code):
 - Built-in `RunAnim`/`WalkAnim` tracks: adjust weight/speed only, **never Play/Stop** from this script (Animate owns lifecycle; external Play resurrects destroyed tracks). Gait weights use `0.001`, never `0` (zero-weight tracks vanish from `GetPlayingAnimationTracks()`).
 - Procedural poses support both R15 joint types: `Motor6D` posed once via `C0` (restored on clear); `AnimationConstraint` driven every `PreSimulation` via composed `Transform` (reset to identity on clear). The Studio test rig uses AnimationConstraint joints; the headless mock covers the Motor6D path.
-- Footsteps: engine `Running` sound silenced; custom `StepSound` triggered by per-foot raycast contact, with per-mode volume/pitch (slide silent).
-- Camera: engine default camera; script only lerps `Humanoid.CameraOffset` (slide −1.2, crouch −0.6) and `FieldOfView` (base 70, sprint +8, slide +18). **No first-person/third-person toggle code exists yet** (Phase 2).
-- Input: `UserInputService:IsKeyDown` polling + `InputBegan` for `C`. Keyboard-first; touch/gamepad rely on engine defaults and are untested on hardware.
+- Footsteps: engine `Running` sound silenced; custom `StepSound` triggered by per-foot raycast contact, with per-mode volume/pitch (dash uses sprint steps).
+- Camera: engine default camera (generic standard, user decision Phase 2). Script lerps `Humanoid.CameraOffset` (crouch −0.6) and `FieldOfView` (base 70, sprint +8, dash +18), and toggles `Player.CameraMode` Classic ↔ LockFirstPerson on `V` / gamepad D-pad Up / touch CAMERA button (verified in Studio). No custom sensitivity/FOV settings UI yet — engine defaults apply.
+- Input: `UserInputService:IsKeyDown` polling + `InputBegan` for dash/camera actions (kept deliberately; see decision note in §5). Bindings: WASD move, Shift/L3/touch-toggle sprint, Space jump, Q/R1/touch dash, Ctrl/X/B/touch crouch, V/D-pad Up/touch camera. Touch buttons (DASH/CROUCH/SPRINT/CAMERA) live in the MovementHUD bottom-right; CROUCH/SPRINT are toggles with tint feedback. Gamepad bindings exist in code but are **untested on real hardware**; touch buttons verified by synthetic click in Studio.
 - HUD: code-built `ScreenGui` (`MovementHUD` panel + stamina bar), client-only.
 - **All movement state (stamina, sprinting, sliding, crouching) is local to the client script.** Nothing is replicated, no attributes, no remotes. The server cannot see sprint/crouch/slide state today — Phase 1 must add a read-only movement-state adapter (e.g. attributes) for stealth/noise (plan §2.2/§8.3) without changing the proven loop.
 
@@ -124,8 +124,13 @@ Because `build.py` currently embeds exactly two files, Phase 1 must extend it (o
 
 ## 5. Key technical decisions / risks for Phase 1
 
-1. **Preserve vs. replace movement tech.** Current Roblox best practice (checked 2026-12-15 via `get_best_practices`) recommends the Input Action System over `UserInputService` polling, the Character Controller Library over `WalkSpeed`/`JumpPower` tweaks, and Server Authority mode for competitive fairness. All three replace pieces of the inherited controller, which AGENTS.md/master plan say to preserve. **Recommendation:** Phase 1 keeps `MovementClient` behaviour-identical behind a state-exposure adapter; any migration to Input Action System / Character Controller Library / Server Authority is a separate, user-approved step (Input Action System also needs the user-set `Workspace.PlayerScriptsUseInputActionSystem = Enabled`). Load the `roblox-input`, `roblox-characters-animation` and `roblox-architecture` skills before that decision.
-2. **Client-local stamina/speeds.** Survival stats must become server-authoritative (plan Phase 4). Migration path: server mirrors/validates movement state and owns hunger/stamina budgets; anti-cheat tolerance must account for legitimate sprint (34) and slide speeds (plan §21).
+1. **Preserve vs. replace movement tech — DECIDED Phase 2 (user): generic standard approach.** The four options, explained to the user before deciding:
+   - *Keep `UserInputService` polling (current):* simple, proven in this game, keyboard + gamepad-button checks work; touch buttons are hand-built. More manual per-device code; Roblox steers new games away from `InputBegan`-style immediates toward actions.
+   - *Input Action System:* Roblox's new standard — each action defined once with keyboard/gamepad/touch bindings, one handler, automatic device prompts, analog sticks, UI-sink contexts. Costs: user must enable `Workspace.PlayerScriptsUseInputActionSystem`, default control behaviour changes, full retest + mock updates.
+   - *Character Controller Library:* Roblox's replacement for `WalkSpeed`/`JumpPower` movement (ability modules incl. custom dash). Would replace our proven movement feel/tuning; needs Avatar Settings change + save; custom abilities still beta-ish. High risk now.
+   - *Server Authority:* server simulates movement, client predicts/rolls back. Strongest anti-cheat (kills speed/fly hacks), but a major rebuild (shared simulation module, `BindToSimulation`, user-enables prerequisites) with latency complexity.
+   **Decision:** keep polling + generic default camera/bindings for Phase 2; revisit Input Action System once gameplay systems are stable; CCL/Server Authority only as explicit future projects. Revisit triggers: gamepad/touch UX pain, or movement-exploit pressure.
+2. **Client-local stamina/speeds.** Survival stats must become server-authoritative (plan Phase 4). Migration path: server mirrors/validates movement state and owns hunger/stamina budgets; anti-cheat tolerance must account for legitimate sprint (34) and dash (45 peak) speeds (plan §21).
 3. **World generation.** `MapSetup` is a 660-line monolith mixing terrain, forest, tower and scoreboard, all at Play time with a fixed seed. Phase 3 decomposes it into a seeded, stream-based generator (plan §3.3) and expands beyond 340×340 only after perf measurement. Edit-mode shows only spawn box + underlay until Play — by design today.
 4. **Environment.** Studio runs via Vinegar Flatpak (Wine); the project must stay under `~/Documents` for sandbox filesystem access. Player client is Sober. Never use plain `pkill -f RobloxStudioBeta` (matches own shell); launch detached with `setsid -f`. See `reference/sprint-slide-AGENTS.md` for the full notes.
 

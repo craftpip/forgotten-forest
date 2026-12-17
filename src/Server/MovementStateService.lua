@@ -1,5 +1,5 @@
 -- MovementStateService (server): receives movement-state reports from
--- clients ("idle" | "walk" | "sprint" | "crouch" | "slide" | "airborne"
+-- clients ("idle" | "walk" | "sprint" | "crouch" | "dash" | "airborne"
 -- | "dead"), validates and rate-limits them, derives the noise level
 -- server-side from RunConfig, and publishes both as attributes on the
 -- Player instance (server-set attributes replicate to all clients).

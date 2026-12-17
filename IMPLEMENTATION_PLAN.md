@@ -23,12 +23,12 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [ ] Decision gate (user, carried into Phase 2): Input Action System vs UserInputService polling; Character Controller Library / Server Authority evaluation — do not migrate without approval
 - [~] Acceptance (partial): single-client Studio playtest verifies authoritative server state + replication; true 2-client session still to run (KI-11, Phase 2)
 
-## Phase 2 — Movement, camera, cross-platform input
+## Phase 2 — Movement, camera, cross-platform input (DONE 2026-12-16, caveats noted)
 
-- [ ] Resolve KI-01/KI-02 definitions (dash vs slide; sprint-crouch) with user; implement chosen behaviour as adapter changes, regression suite updated first
-- [ ] CameraController: first/third-person toggle (V + touch + gamepad), sensitivity, FOV config, collision, smooth transitions, reduced-shake/bob options; correct crouch/dash behaviour in both modes
-- [ ] InputController: touch buttons (jump/sprint/crouch/dash/interact/attack) + gamepad bindings; hold/toggle options; PreferredInput-driven prompts (or InputActionSystem if approved in Phase 1)
-- [ ] Acceptance: all movement + both cameras on keyboard, touch, gamepad
+- [x] Resolved with user: **dash only, slide removed** (KI-01); **no sprint while crouched** (KI-02); generic standard camera/input kept, Input Action System/CCL/Server Authority explained and deferred (ARCHITECTURE §5). Headless suite rewritten for dash first.
+- [x] Camera: first/third-person toggle (`V` / D-pad Up / touch CAMERA) on the default camera, verified live. [ ] Custom sensitivity/FOV settings UI, reduced-shake/bob options → Phase 20 settings.
+- [x] Input: touch buttons (DASH/CROUCH/SPRINT/CAMERA) + gamepad bindings (R1/B/L3/D-pad Up) in code; touch DASH verified by synthetic click. [ ] Real touch/gamepad hardware test (KI-05) — still pending.
+- [~] Acceptance (partial): keyboard fully verified (headless + Studio); touch button verified synthetically; gamepad + real devices + 2-client session (KI-11) pending.
 
 ## Phase 3 — Procedural world generation
 

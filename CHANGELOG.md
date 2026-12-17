@@ -1,5 +1,14 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 2: Movement, camera, cross-platform controls (user decisions)
+
+- **Dash replaces slide (user decision):** removed the sprint-slide entirely — `C` key, hip-drop, slide pose, dust particles, gait fade. New upright dash on `Q` / gamepad R1 / touch DASH: while moving (walk or sprint), grounded, not crouched, stamina ≥ 25; speed 45 → 16 over 0.45 s, 0.6 s post-dash cooldown, jump disabled during burst, gait 1.9×, FOV +18. RunConfig noise key and server state renamed `slide` → `dash` (server now rejects `slide` reports).
+- **Sprint-crouch rule confirmed (user decision):** sprinting (and dashing) while crouched remains impossible — crouch always wins (speed 8).
+- **Camera toggle:** `V` / gamepad D-pad Up / touch CAMERA switches the generic default camera between Classic (third-person) and LockFirstPerson. Verified live in Studio.
+- **Touch buttons:** DASH (momentary), CROUCH/SPRINT (toggles with green tint), CAMERA — bottom-right of MovementHUD. Gamepad bindings added in code (R1 dash, B crouch, L3 sprint). Touch DASH verified via synthetic click in Studio; real touch/gamepad hardware still untested (KI-05).
+- **Input direction decided:** keep `UserInputService` polling + generic standard bindings for now. Input Action System, Character Controller Library and Server Authority were explained to the user and deferred (see ARCHITECTURE §5) — revisit when gameplay is stable or exploit/device pressure demands.
+- Tests: headless suite rewritten for dash (scenarios 4–6) + camera/button checks, all passing; Phase 1 suite updated for `dash` noise; Studio verified Q-dash and touch-dash bursts (43.9 sampled, JumpPower 0, server saw `dash`), camera toggle, crouch-suppresses-sprint, airborne dash refusal, clean console.
+
 ## 2026-12-16 — Phase 1: Technical architecture
 
 - Added `src/Shared/Config/RunConfig.lua` (ReplicatedStorage.Shared.Config): cycle lengths 180/15/90/15, campaign shape (base 1, +1/rescue, +1/bed tier, max 9, target 99), max players 5, movement-noise table (crouch 0.25 / walk 1 / sprint 2 / slide 3), remote names + movement-report min interval. Mirrors BALANCING.md; headless-tested.
