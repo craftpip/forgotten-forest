@@ -1,5 +1,12 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 4: Day/night cycle and survival mechanics
+
+- **TimeService (server)** publishes authoritative phase timing on the GameRun folder (`PhaseStart/EndServerTime`, `PhaseDurationSeconds`, `SunsetWarning`), honouring live `DevCycleScale`. **TimeClient (client)** computes phase progress from `workspace:GetServerTimeNow()` via the pure `DayCycle` module and drives ClockTime/Brightness/Ambient/Fog/Atmosphere locally, plus a sunset warning label. Fixed daytime lighting removed from WorldGenerationService (objects only); night fog colour/density tuned after first capture (dark fog, no white horizon band).
+- **SurvivalService (server)**: per-player hunger (100 → 0 over ~600 s, then starvation damage), stamina mirror from movement states (sprint drain, dash-entry cost, regen, exhaustion lockout — same rates as client), fall damage from Heartbeat-sampled peak downward speed (safe ≤40 studs/s, 0.35/speed over, cap 60). Published as Player attributes (`Hunger`, `Stamina`, `Exhausted`, `Starving`, `Health`); cleaned up on leave. Pure `SurvivalMath` shared logic + `RunConfig.Survival`.
+- **HUD**: hunger bar added under stamina; stamina bar now reads the server attribute (local prediction as fallback). Sprint/dash *gating* still uses client-predicted stamina at identical rates — full server gating migration deferred (KI-04).
+- Verified: `phase4_test.lua` headless (38 checks); Studio fast-cycle (all phases, clock sweep 0.01→23.65, warning visible), exact hunger drain rate across timed samples, server stamina drain/regen under sprint/rest, fall damage (including lethal), night fog colours, clean console. Starvation-to-zero soak not run in-engine (600 s; logic headless-covered).
+
 ## 2026-12-16 — Phase 3: Procedural world generation
 
 - Added `WorldGenerationService` (server): per-run seed (random, or `ReplicatedStorage.DevSettings.WorldSeedOverride` set in Edit for deterministic test worlds), `GeneratorVersion` stamped with the seed. 1024×1024 seeded terrain (`math.noise(x,z,seed)`, 8-stud columns, 16,384 fills, yielded chunks), flat campsite clearing (r≤26, blend→38), mountain rim beyond 420 studs.

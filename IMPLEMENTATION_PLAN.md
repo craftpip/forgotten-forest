@@ -38,10 +38,10 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] ClimbTower + height scoreboard + old 340×340 world removed with MapSetup (KI-07 resolved, recoverable from git/original); `GameRunService` ready-signal moved to `GeneratedWorld.Ready`. Streaming configuration still default — tune with perf work (Phase 21)
 - [~] Acceptance (partial): same-seed reproducibility verified in Studio (identical landmark positions + tree count across two runs); different seeds verified different; **100-seed automated harness not yet run** (Phase 22) and no mobile perf measurement yet
 
-## Phase 4 — Day/night + survival stats
+## Phase 4 — Day/night + survival stats (DONE 2026-12-16)
 
-- [ ] TimeService: 180/15/90/15 (BALANCING.md), synced ClockTime/lighting/atmosphere/fog/audio, sunset warning, dev short-cycle mode
-- [ ] Server-authoritative health/hunger/stamina (+ exhaustion), starvation/fall rules; client HUD reads replicated values
+- [x] TimeService: 180/15/90/15 (BALANCING.md via RunConfig), server-published phase timing on the synchronized clock; TimeClient computes progress locally and drives ClockTime/lighting/atmosphere/fog per client; sunset + pre-sunset warnings; dev short cycles via `DevCycleScale` (live-rescaled phase ends). Environmental *audio* cues belong to Phase 20.
+- [x] Server-authoritative hunger + stamina (+ exhaustion) in SurvivalService with Player attributes; starvation damage and fall damage (peak-speed sampling); HUD hunger bar + stamina bar read server attributes. Health itself remains the engine Humanoid (server-damaged). Caveat: sprint/dash gating still client-predicted at identical rates (server mirror is authoritative record; gating migration later — KI-04).
 
 ## Phase 5 — Interaction, items, inventory
 

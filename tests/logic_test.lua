@@ -69,6 +69,23 @@ function InstanceMethods:WaitForChild(name)
 	return self:FindFirstChild(name) or error("WaitForChild timed out: " .. tostring(name))
 end
 
+function InstanceMethods:GetAttribute(name)
+	local attrs = rawget(self, "Attributes")
+	if not attrs then
+		return nil
+	end
+	return attrs[name]
+end
+
+function InstanceMethods:SetAttribute(name, value)
+	local attrs = rawget(self, "Attributes")
+	if not attrs then
+		attrs = {}
+		rawset(self, "Attributes", attrs)
+	end
+	attrs[name] = value
+end
+
 function InstanceMethods:GetPlayingAnimationTracks()
 	return rawget(self, "Tracks") or {}
 end

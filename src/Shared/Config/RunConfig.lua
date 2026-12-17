@@ -84,4 +84,25 @@ RunConfig.WorldGen = {
 	GenerationYieldEveryColumns = 800,
 }
 
+-- Survival (MASTER_PLAN Phase 4). Maxima mirror plan §4.3. Rates are
+-- provisional Phase 4 values (BALANCING.md only fixes cycle timings):
+-- hunger 100 -> 0 over ~600 s (two physical cycles); starvation then
+-- drains health; sprint/dash stamina rates mirror MovementClient's
+-- constants until movement gating migrates server-side (keep in sync).
+RunConfig.Survival = {
+	MaxHealth = 100,
+	MaxHunger = 100,
+	MaxStamina = 100,
+	HungerDrainPerSecond = 100 / 600,
+	StarvationDamagePerSecond = 0.5,
+	SprintStaminaDrainPerSecond = 24,
+	StaminaRegenPerSecond = 20,
+	DashStaminaCost = 25,
+	ExhaustAt = 0.001,
+	ExhaustRecoverAt = 40,
+	FallSafeSpeed = 40, -- studs/s downward; below this, no damage
+	FallDamagePerSpeed = 0.35,
+	FallMaxDamage = 60,
+}
+
 return RunConfig

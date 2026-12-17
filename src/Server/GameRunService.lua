@@ -119,4 +119,9 @@ function GameRunService.GetState()
 	return machine.State
 end
 
+-- The replicated folder other services (TimeService) publish onto.
+function GameRunService.GetFolder()
+	return folder
+end
+
 return GameRunService

@@ -1,16 +1,21 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 3 complete)
+Last updated: 2026-12-16 (Phase 4 complete)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 3 — Procedural world generation: COMPLETE.**
-Seeded 1024×1024 world (terrain/campsite/landmarks/vegetation/validation) replaces MapSetup; climb tower retired. Next: Phase 4 (day/night + survival stats). Still no survival gameplay loop (by design — Phase 4/5/6 build it).
+**Phase 4 — Day/night cycle and survival mechanics: COMPLETE.**
+Synced day/night lighting + sunset warnings; server-authoritative hunger/stamina/starvation/fall damage published as attributes. Next: Phase 5 (interaction/inventory). The survival *loop* (eat/gather/campfire) lands in Phases 5–6.
 
 ## Completed phases
 
+- [x] **Phase 4 — Day/night cycle and survival mechanics**
+  - `TimeService` (server) publishes authoritative phase timing (`PhaseStart/EndServerTime`, `PhaseDurationSeconds`, `SunsetWarning`) on the GameRun folder, honouring live `DevCycleScale`. `TimeClient` (client) computes progress from `GetServerTimeNow()`, maps via pure `DayCycle`, and drives Lighting/Atmosphere/Fog locally + sunset warning label. Fixed ClockTime 13.5 removed from WorldGenerationService.
+  - `SurvivalService` (server): per-player hunger (drains 100/600 s), stamina mirror from movement states (sprint drain, dash-entry cost, regen, exhaustion), starvation damage, fall damage (Heartbeat peak-speed sampling, safe ≤40 studs/s, cap 60), all published as Player attributes (`Hunger`, `Stamina`, `Exhausted`, `Starving`, `Health`). Pure `SurvivalMath`/`DayCycle` + `RunConfig.Survival`, headless-tested (`tests/phase4_test.lua`).
+  - HUD: hunger bar added; stamina bar now reads the server attribute (local prediction fallback).
+  - Caveat: sprint/dash *gating* still uses the client's predicted stamina (same rates); server stamina is the authoritative record for survival/HUD. Full gating migration is later-phase work (KI-04).
 - [x] **Phase 3 — Procedural world generation**
   - `WorldGenerationService`: per-run seed (random or `DevSettings.WorldSeedOverride`), `GeneratorVersion=1` stored with seed; separate deterministic RNG streams via `WorldGen.chunkStreamSeed(seed, chunkX, chunkZ, stream)`; pure `Shared/Utilities/WorldGen` headless-tested (`tests/worldgen_test.lua`).
   - 1024×1024 terrain (STEP 8, seeded `math.noise`, flat campsite r≤26 blend→38, rim beyond 420), chunked with yields; campsite (starter cabin, unlit fire pit, crates); 5 landmark POIs in the 110–420 ring (ruined cabins, camp, watchtower, cache) with slope/separation checks; per-chunk vegetation (~610 trees/190 rocks/320 bushes observed); validation attributes (`ValidationPassed`, counts) on `GeneratedWorld`; `Ready` attribute is the new `GameRunService` signal.
@@ -47,7 +52,7 @@ Seeded 1024×1024 world (terrain/campsite/landmarks/vegetation/validation) repla
 
 ## Features in progress
 
-- None. Phase 3 complete; Phase 4 not started.
+- None. Phase 4 complete; Phase 5 not started.
 
 ## Pending features
 
@@ -55,7 +60,7 @@ All of Phases 1–22 in MASTER_PLAN.md. See IMPLEMENTATION_PLAN.md for the full 
 
 ## Blocked features
 
-- None blocking Phase 4. Open test debt: 100-seed harness (Phase 22), mobile perf measurement of the new world, real touch/gamepad hardware (KI-05), 2-client session (KI-11).
+- None blocking Phase 5. Open test debt: 100-seed harness (Phase 22), mobile perf measurement, real touch/gamepad hardware (KI-05), 2-client session (KI-11), starvation-to-zero in-engine soak (600 s at real scale; logic headless-verified).
 - Note: live multiplayer teleport/lobby testing (Phase 18) and any publishing require a separately authorized published experience — not a Phase 0/1 blocker.
 
 ## Test results (Phase 0)
@@ -119,14 +124,28 @@ Distinguish clearly: headless = static/logic verification against a mocked Roblo
 | Screenshot | MCP capture at campsite | Starter cabin (ridge fixed after first capture), tents/fire-pit area, forest world, HUD + touch buttons |
 | 100-seed automated harness / mobile perf | — | **Not run** — Phase 22 / Phase 21 items (generation is ~<30 s in Studio; no device measurement yet) |
 
+### Phase 4 results (2026-12-16)
+
+| Test | Method | Result |
+|---|---|---|
+| Headless (`tests/phase4_test.lua`) | `lua5.4 tests/phase4_test.lua` | **ALL CHECKS PASSED** (38 checks: clock mapping incl. midnight wrap, daylight/sunset factors, progress clamping, hunger drain/floor, stamina drain/regen/dash-cost/exhaustion, fall damage curve/cap) |
+| Regression suites (logic/phase1/worldgen) | lua5.4 | **ALL CHECKS PASSED** (HUD attribute fallback keeps mock green) |
+| Studio fast cycle (DevCycleScale 0.02) | Server set scale; client sampler loop 9 s | All 4 states seen; ClockTime swept 0.01→23.65; night brightness floor 0.55; sunset warning became visible; phase end recomputed 180→3.6 s on scale change |
+| Studio hunger rate | Timed attribute samples | 84.67→82.64→80.21 across intervals matching 100/600 per s exactly; also 100→93.2 in first ~40 s |
+| Studio stamina mirror | Sprint hold, then rest | Server `Stamina` 100→68.9 while sprinting, regenerated to 100 at rest; HUD bar sources this attribute |
+| Studio fall damage | Synthetic CFrame drops (~120 studs) + incidental landings | 100→51.3 on a drop, lethal on repeat (respawn at campsite); earlier incidental landing damage also observed (health 86.6). Exact per-drop accounting muddied by synthetic input persistence — formula itself headless-verified |
+| Studio night look (after fog fix) | Scale 0.02, wait for Nighttime, sample + screenshot | FogColor sampled dark (0.06,0.08,0.13), FogEnd 320; screenshot shows daytime return leg with "sun is setting soon…" warning + hunger bar at ~74% matching attribute |
+| Console | MCP | Only bootstrap + WorldGen lines; no errors from Time/Survival/TimeClient |
+| Starvation to zero in-engine | — | **Not run** (600 s at scale 1); hunger floor + damage math headless-verified |
+
 ## Known issues
 
 See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source behaviour for "sprint-crouch"/"sprint-dash" (KI-01/KI-02); stamina and speeds are client-local only (KI-04); no first-person toggle code yet (KI-03); climb-tower prototype content needs a Phase 3 keep/remove decision (KI-07).
 
 ## Next recommended task
 
-**Phase 4 — Day/night cycle and survival mechanics** (awaiting go-ahead):
-1. TimeService: drive Lighting/Atmosphere from the run state machine's phases (180/15/90/15 from RunConfig, dev short cycles already supported via `DevCycleScale`), sunset warning, client-synced progress (send phase end time once; clients compute locally).
-2. Server-authoritative survival stats: health/hunger/stamina moved server-side per player (attributes for HUD reads); starvation damage, fall-damage rules, exhaustion — reconciled with the client movement loop (client stamina becomes presentation until migrated; be careful not to double-drain).
-3. Replace the fixed ClockTime 13.5 in WorldGenerationService with TimeService ownership.
-4. Carry-overs whenever convenient: true 2-client Studio session (KI-11), real touch/gamepad test (KI-05), 100-seed validation sweep (Phase 22 debt).
+**Phase 5 — Interaction, items and inventory** (awaiting go-ahead):
+1. InteractionService: unified validated interactions (pickup, harvest, doors, containers, campfire fuel, stations, NPC, rescue, revive) via ProximityPrompt with server distance/state checks — no `Touched` trust.
+2. ItemDefinitions (data-driven, stable IDs) + InventoryService: 5-slot hotbar, 8-slot backpack, stacking, swap/drop/equip/eat, shared storage, quest items, atomic no-duplication under simultaneous pickup (the plan's acceptance test).
+3. Place starter items/nodes to interact with (berries/wood pickups at campsite) so Phase 6 gathering has targets; hunger becomes restorable (berries) once food consumption exists.
+4. Carry-overs: KI-11 two-client session (Phase 5's simultaneous-pickup test is the natural place to finally run it), KI-05 hardware test.

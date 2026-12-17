@@ -7,8 +7,9 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 1. `lua5.4 tests/logic_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 2. `lua5.4 tests/phase1_test.lua` → must end with `ALL CHECKS PASSED`, exit 0 (add one suite per phase for new pure modules).
 3. `lua5.4 tests/worldgen_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
-4. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
-5. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+4. `lua5.4 tests/phase4_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
+5. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+6. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
 
@@ -76,3 +77,7 @@ See the Phase 2 table in PROGRESS.md. Summary: dash-only design (slide removed) 
 ## Phase 3 results (2026-12-16)
 
 See the Phase 3 table in PROGRESS.md. Summary: `worldgen_test.lua` passes headless (chunk-stream determinism/separation, campsite blend, spacing, config); Studio verified two runs with `WorldSeedOverride=424242` produce **identical** landmark positions and tree counts, random-seed runs produce different layouts, `ValidationPassed=true` (5 POIs, flat campsite, ≥20 starter trees) across seeds, `GameRunService` reaches Daytime via the new `Ready` signal, console clean. **Not yet verified:** automated 100-seed sweep (Phase 22), mobile/desktop perf of the 1024 world + ~1,100 vegetation instances (Phase 21), multi-client same-world visibility (KI-11).
+
+## Phase 4 results (2026-12-16)
+
+See the Phase 4 table in PROGRESS.md. Summary: `phase4_test.lua` passes headless (DayCycle mapping/factors, hunger/stamina/fall math). Studio verified at DevCycleScale 0.02: all four phases cycled on the client (ClockTime swept 0.01→23.65, brightness floor 0.55 at night, sunset warning became visible); hunger drained at exactly the configured rate across multiple timed samples; server stamina drained while sprinting (100→68.9 sampled) and regenerated to 100 at rest; fall damage from repeated ~120-stud drops (100→51.3, then lethal → respawn); night fog colour sampled dark after the fog fix; HUD screenshot shows hunger bar matching the attribute. **Not verified:** starvation-to-zero in-engine (600 s drain; logic covered headless), exact damage-per-drop accounting (synthetic teleports + residual virtual-key movement muddied samples), stamina gating authority (client still predicts sprint gating — see KI-04).

@@ -23,7 +23,7 @@ Severity: Critical (blocks play/progress) · Major (feature wrong/missing vs. pl
 - **Severity:** Major (architecture, Phase 4)
 - **Detail:** Phase 1 added the adapter: `MovementClient` reports state strings; `MovementStateService` validates, derives noise server-side, and publishes `MovementState`/`MovementNoise` attributes. But stamina still lives client-side and `WalkSpeed`/`JumpPower` are set by the client on its own Humanoid, and reported states are client-asserted (validated for shape/rate, not yet cross-checked against server-simulated movement).
 - **Impact:** Survival stats (plan Phase 4 requires server-authoritative health/hunger/stamina) still need server budgets; enemy perception must tolerate asserted states until Server Authority or server movement checks exist; anti-cheat must tolerate legitimate sprint 34 / slide speeds.
-- **Status:** Adapter done (Phase 1, verified). Server-authoritative stamina/survival budgets: Phase 4. Movement cross-checks: Phase 21 (or earlier if Server Authority is approved).
+- **Status:** Adapter done (Phase 1). Phase 4: server owns hunger (authoritative, drives starvation) and tracks stamina authoritatively from movement states, publishing attributes the HUD reads. Still open: sprint/dash *gating* uses client-predicted stamina (identical rates, so values track closely, but an exploiter's client could ignore its local gate — the server mirror would show sprinting at 0 stamina rather than preventing it). Movement cross-checks (server speed/state validation) belong to Phase 21 or a Server Authority decision.
 
 ## KI-05 — Touch/gamepad bindings added (Phase 2) but untested on real hardware
 
@@ -42,10 +42,10 @@ Severity: Critical (blocks play/progress) · Major (feature wrong/missing vs. pl
 - **Severity:** was Minor→Major by Phase 3 — **resolved 2026-12-16**
 - **Resolution:** On the user's "continue" after Phase 2 (with this removal explicitly flagged in the Phase 2 report), Phase 3 retired `MapSetup.server.lua` entirely — climb tower, checkpoints, kill pads, height scoreboard and the old 340×340 fixed world are gone from the place. `WorldGenerationService` replaces it (seeded 1024×1024 world, campsite, landmarks, validation). The tower remains recoverable from this repo's git history (Phase 0 commit) and from the untouched original sprint-slide project if ever wanted back.
 
-## KI-08 — Fixed daytime lighting remains; runtime-only world is now the generator
+## KI-08 — RESOLVED (Phase 4): synced day/night lighting; world still runtime-only
 
-- **Severity:** Info (Phase 4 work)
-- **Detail:** The procedural generator landed in Phase 3 (1024×1024, seeded), but `Lighting.ClockTime` is still pinned to 13.5 by `WorldGenerationService`, and the generated world only exists during Play, not in Edit. Phase 4's TimeService replaces the fixed lighting with the synced day/night cycle. Edit-mode newcomers may think the place is "mostly empty" — it is not; press Play. Use `DevSettings.WorldSeedOverride` for a deterministic test world.
+- **Severity:** Info — **resolved 2026-12-16**
+- **Resolution:** `TimeService` publishes phase timing; each client's `TimeClient` renders ClockTime/lighting/atmosphere/fog from the synchronized clock (verified full-cycle sweep in Studio). Fixed 13.5 lighting removed from WorldGenerationService. The generated world still only exists during Play (by design) — press Play; use `DevSettings.WorldSeedOverride` for a deterministic test world.
 
 ## KI-09 — `build.py` in the source did not actually assert XML validity
 

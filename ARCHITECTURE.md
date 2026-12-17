@@ -17,18 +17,22 @@ Last updated: 2026-12-16 (Phase 2). Update this file whenever structure, network
 ├── .gitignore                         ← *.rbxlx.lock (from source project)
 ├── src/
 │   ├── MovementClient.client.lua      ← LocalScript → StarterPlayerScripts (Phase 0 verbatim + Phase 1/2 adapters)
+│   ├── TimeClient.client.lua          ← LocalScript → StarterPlayerScripts (Phase 4 day/night renderer)
 │   ├── Server/
 │   │   ├── ServerBootstrap.server.lua ← Script → ServerScriptService (entry point)
 │   │   ├── GameRunService.lua         ← ModuleScript → Services (run state machine publisher)
 │   │   ├── MovementStateService.lua   ← ModuleScript → Services (validated movement-state remote)
-│   │   └── WorldGenerationService.lua ← ModuleScript → Services (Phase 3 seeded world; replaces retired MapSetup)
+│   │   ├── WorldGenerationService.lua ← ModuleScript → Services (Phase 3 seeded world; replaces retired MapSetup)
+│   │   ├── TimeService.lua            ← ModuleScript → Services (Phase 4 authoritative phase timing)
+│   │   └── SurvivalService.lua        ← ModuleScript → Services (Phase 4 hunger/stamina/starvation/fall)
 │   └── Shared/
 │       ├── Config/RunConfig.lua       ← ModuleScript (BALANCING.md mirror; single source for numbers)
-│       └── Utilities/Validate.lua, RunStateMachine.lua, WorldGen.lua  ← pure modules (headless-tested)
+│       └── Utilities/Validate.lua, RunStateMachine.lua, WorldGen.lua, DayCycle.lua, SurvivalMath.lua  ← pure modules (headless-tested)
 └── tests/
     ├── logic_test.lua                 ← headless mock test of MovementClient (dash design)
     ├── phase1_test.lua                ← headless tests for RunConfig/Validate/RunStateMachine
-    └── worldgen_test.lua              ← headless tests for WorldGen chunk seeds/blend/spacing
+    ├── worldgen_test.lua              ← headless tests for WorldGen chunk seeds/blend/spacing
+    └── phase4_test.lua                ← headless tests for DayCycle/SurvivalMath
 ```
 
 Workflow (unchanged from source project): `src/` is the source of truth → `python3 build.py` embeds the Lua files into `ForgottenForest.rbxlx` XML → open in Roblox Studio (Vinegar Flatpak on this Linux machine) → F5 Play. Headless checks first: all three `tests/*_test.lua` suites must print `ALL CHECKS PASSED`.
@@ -64,6 +68,11 @@ Runs once at Play/start, in a spawned thread:
 - **Retired in Phase 3:** `MapSetup` and its climb tower/height scoreboard/live `Forest` folder (KI-07 resolved; recoverable from git history / the original sprint-slide project).
 
 Determinism (verified in Studio): same seed (424242) twice → identical landmark positions and tree count (609); cleared override → new random seeds (665559110, 145956749) with different layouts (624/619 trees). Remaining nondeterminism risk: none known in placement (all RNG seeded; terrain is a pure function of coords+seed) — a 100-seed automated consistency run is still pending (Phase 22).
+
+### Time & survival (Phase 4)
+
+- `TimeService` (server): on every `GameRun` state change (and `DevCycleScale` change) publishes `PhaseStartServerTime`/`PhaseEndServerTime`/`PhaseDurationSeconds`/`SunsetWarning` on the GameRun folder using `workspace:GetServerTimeNow()`. `TimeClient` (each client) computes progress locally, maps phase+progress through pure `DayCycle` to ClockTime/daylight/sunset factors, and applies Lighting/Brightness/Ambient/Fog/Atmosphere locally — consistent cycle for all players with zero per-frame replication. Sunset warnings show during Sunset and the last 20 s of Daytime.
+- `SurvivalService` (server): per-player authoritative hunger/stamina tables (10 Hz tick + Heartbeat fall sampling), published as Player attributes (`Hunger`, `Stamina`, `Exhausted`, `Starving`, `Health`). Hunger drains 100/600 s → starvation damage; stamina mirrors movement states (sprint drain, dash-entry cost, regen, exhaustion) at the client's rates; fall damage from peak downward speed (safe ≤40 studs/s). Health itself is the engine Humanoid (server `TakeDamage`). Sprint/dash *gating* remains client-predicted (KI-04).
 
 ### Client (`MovementClient.client.lua`, LocalScript, `RenderStepped` loop)
 

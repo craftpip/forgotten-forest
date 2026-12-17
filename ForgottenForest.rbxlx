@@ -128,6 +128,27 @@ RunConfig.WorldGen = {
 	GenerationYieldEveryColumns = 800,
 }
 
+-- Survival (MASTER_PLAN Phase 4). Maxima mirror plan §4.3. Rates are
+-- provisional Phase 4 values (BALANCING.md only fixes cycle timings):
+-- hunger 100 -> 0 over ~600 s (two physical cycles); starvation then
+-- drains health; sprint/dash stamina rates mirror MovementClient's
+-- constants until movement gating migrates server-side (keep in sync).
+RunConfig.Survival = {
+	MaxHealth = 100,
+	MaxHunger = 100,
+	MaxStamina = 100,
+	HungerDrainPerSecond = 100 / 600,
+	StarvationDamagePerSecond = 0.5,
+	SprintStaminaDrainPerSecond = 24,
+	StaminaRegenPerSecond = 20,
+	DashStaminaCost = 25,
+	ExhaustAt = 0.001,
+	ExhaustRecoverAt = 40,
+	FallSafeSpeed = 40, -- studs/s downward; below this, no damage
+	FallDamagePerSpeed = 0.35,
+	FallMaxDamage = 60,
+}
+
 return RunConfig
 ]]></ProtectedString>
 				</Properties>
@@ -348,6 +369,168 @@ return WorldGen
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX36">
+				<Properties>
+					<string name="Name">DayCycle</string>
+					<ProtectedString name="Source"><![CDATA[-- DayCycle: pure mapping from run phase + progress to lighting values
+-- (MASTER_PLAN Phase 4). No Roblox APIs: TimeService (server) owns the
+-- authoritative phase timing attributes; each client's TimeClient
+-- computes progress from workspace:GetServerTimeNow() and applies
+-- Lighting locally, so every player sees a consistent cycle with no
+-- per-frame replication traffic.
+
+local DayCycle = {}
+
+-- Unwrapped clock ranges (Night/Dawn run past 24 and wrap on return):
+--   Daytime  06:30 -> 18:00
+--   Sunset   18:00 -> 19:18
+--   Nighttime 19:18 -> 29:18 (05:18 next day)
+--   Dawn     29:18 -> 30:30 (06:30 next day)
+local RANGES = {
+	Daytime = { From = 6.5, To = 18.0 },
+	Sunset = { From = 18.0, To = 19.3 },
+	Nighttime = { From = 19.3, To = 29.3 },
+	Dawn = { From = 29.3, To = 30.5 },
+}
+
+local function clamp01(value)
+	if type(value) ~= "number" or value ~= value then
+		return 0
+	end
+	if value < 0 then
+		return 0
+	elseif value > 1 then
+		return 1
+	end
+	return value
+end
+
+-- Daylight factor 0..1 from a ClockTime hour: peaks at midday,
+-- zero through the night. Sine arch between 06:00 and 18:00.
+function DayCycle.daylightFactor(clock)
+	if clock >= 6 and clock <= 18 then
+		return math.sin((clock - 6) / 12 * math.pi)
+	end
+	return 0
+end
+
+-- Sunset warmth factor 0..1, peaking around 18:36.
+function DayCycle.sunsetFactor(clock)
+	local distance = math.abs(clock - 18.6)
+	if distance >= 1.1 then
+		return 0
+	end
+	return 1 - distance / 1.1
+end
+
+-- clock/daylight/sunset for a phase at progress 0..1.
+-- Unknown/non-cycle states (Initializing, GeneratingWorld,
+-- WaitingForPlayers, NextDay, ...) rest at a pleasant 13:30 daytime.
+function DayCycle.forState(state, progress)
+	local range = RANGES[state]
+	if not range then
+		return { Clock = 13.5, Daylight = DayCycle.daylightFactor(13.5), Sunset = 0 }
+	end
+	local t = clamp01(progress)
+	local unwrapped = range.From + (range.To - range.From) * t
+	local clock = unwrapped % 24
+	return {
+		Clock = clock,
+		Daylight = DayCycle.daylightFactor(clock),
+		Sunset = DayCycle.sunsetFactor(clock),
+	}
+end
+
+-- 0..1 progress between two server timestamps; invalid ranges -> 0.
+function DayCycle.progressFor(now, startsAt, endsAt)
+	if type(now) ~= "number" or type(startsAt) ~= "number" or type(endsAt) ~= "number" then
+		return 0
+	end
+	if endsAt <= startsAt then
+		return 0
+	end
+	return clamp01((now - startsAt) / (endsAt - startsAt))
+end
+
+return DayCycle
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX37">
+				<Properties>
+					<string name="Name">SurvivalMath</string>
+					<ProtectedString name="Source"><![CDATA[-- SurvivalMath: pure survival-stat arithmetic (MASTER_PLAN Phase 4).
+-- No Roblox APIs. SurvivalService (server) applies these each tick and
+-- publishes the results as Player attributes; headless tests drive the
+-- same functions. Config comes from RunConfig.Survival.
+
+local SurvivalMath = {}
+
+local function finite(value, fallback)
+	if type(value) ~= "number" or value ~= value then
+		return fallback
+	end
+	return value
+end
+
+local function clamp(value, lo, hi)
+	if value < lo then
+		return lo
+	elseif value > hi then
+		return hi
+	end
+	return value
+end
+SurvivalMath.clamp = clamp
+
+function SurvivalMath.stepHunger(hunger, dt, cfg)
+	local h = finite(hunger, cfg.MaxHunger)
+	local step = math.max(0, finite(dt, 0))
+	return clamp(h - cfg.HungerDrainPerSecond * step, 0, cfg.MaxHunger)
+end
+
+-- One stamina tick. `enteredDash` charges the dash cost exactly once
+-- (on the transition into the dash state), mirroring the client.
+-- Returns stamina, exhausted.
+function SurvivalMath.stepStamina(state, stamina, exhausted, enteredDash, dt, cfg)
+	local value = clamp(finite(stamina, cfg.MaxStamina), 0, cfg.MaxStamina)
+	local step = math.max(0, finite(dt, 0))
+	if enteredDash and state == "dash" then
+		value = value - cfg.DashStaminaCost
+	elseif state == "sprint" then
+		value = value - cfg.SprintStaminaDrainPerSecond * step
+	elseif state ~= "dash" then
+		value = value + cfg.StaminaRegenPerSecond * step
+	end
+	value = clamp(value, 0, cfg.MaxStamina)
+
+	local nowExhausted = exhausted == true
+	if value <= cfg.ExhaustAt then
+		nowExhausted = true
+	elseif value >= cfg.ExhaustRecoverAt then
+		nowExhausted = false
+	end
+	return value, nowExhausted
+end
+
+-- Damage for landing at a downward peak speed (studs/s). Gentle hops
+-- and jumps stay under FallSafeSpeed and deal nothing.
+function SurvivalMath.fallDamage(peakDownSpeed, cfg)
+	local speed = math.abs(finite(peakDownSpeed, 0))
+	if speed <= cfg.FallSafeSpeed then
+		return 0
+	end
+	local damage = (speed - cfg.FallSafeSpeed) * cfg.FallDamagePerSpeed
+	if damage > cfg.FallMaxDamage then
+		return cfg.FallMaxDamage
+	end
+	return damage
+end
+
+return SurvivalMath
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 		</Item>
 		<Item class="Folder" referent="RBX26">
@@ -496,6 +679,11 @@ end
 
 function GameRunService.GetState()
 	return machine.State
+end
+
+-- The replicated folder other services (TimeService) publish onto.
+function GameRunService.GetFolder()
+	return folder
 end
 
 return GameRunService
@@ -663,14 +851,8 @@ local function styleSpawnAndLighting()
 		style(underlay, Color3.fromRGB(62, 48, 36), Enum.Material.Mud)
 	end
 
-	-- Fixed daytime look inherited from MapSetup; TimeService (Phase 4)
-	-- owns the day/night cycle from here.
-	Lighting.ClockTime = 13.5
-	Lighting.Brightness = 2.2
-	Lighting.Ambient = Color3.fromRGB(70, 72, 82)
-	Lighting.OutdoorAmbient = Color3.fromRGB(110, 120, 140)
-	Lighting.EnvironmentDiffuseScale = 0.45
-	Lighting.EnvironmentSpecularScale = 0.45
+	-- Lighting *values* are owned by TimeClient/TimeService (Phase 4);
+	-- generation only ensures the Atmosphere/Clouds objects exist.
 	if not Lighting:FindFirstChildOfClass("Atmosphere") then
 		local atmosphere = Instance.new("Atmosphere")
 		atmosphere.Density = 0.22
@@ -1077,6 +1259,217 @@ return WorldGenerationService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX38">
+				<Properties>
+					<string name="Name">TimeService</string>
+					<ProtectedString name="Source"><![CDATA[-- TimeService (server, Phase 4): authoritative phase timing.
+-- GameRunService owns *which* phase it is; this service owns *when the
+-- phase ends* on the synchronized server clock. It publishes
+-- PhaseStartServerTime / PhaseEndServerTime / PhaseDurationSeconds /
+-- SunsetWarning as attributes on the GameRun folder. Each client's
+-- TimeClient computes progress locally from
+-- workspace:GetServerTimeNow() — no per-frame replication traffic.
+-- Durations come from RunConfig.Cycle, scaled live by the folder's
+-- DevCycleScale attribute (dev fast cycles).
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+
+local TimeService = {}
+
+local PHASE_DURATIONS = {
+	Daytime = RunConfig.Cycle.DayLength,
+	Sunset = RunConfig.Cycle.SunsetLength,
+	Nighttime = RunConfig.Cycle.NightLength,
+	Dawn = RunConfig.Cycle.DawnLength,
+}
+
+function TimeService.Init(runFolder)
+	assert(runFolder, "TimeService needs the GameRun folder")
+
+	local phaseStart = workspace:GetServerTimeNow()
+	local lastState = nil
+
+	local function durationFor(state)
+		local base = PHASE_DURATIONS[state]
+		if not base then
+			return nil
+		end
+		local scale = Validate.number(runFolder:GetAttribute("DevCycleScale"), 0.0001, 10) or 1
+		return base * scale
+	end
+
+	local function publish()
+		local state = runFolder:GetAttribute("State")
+		local duration = durationFor(state)
+		runFolder:SetAttribute("PhaseStartServerTime", phaseStart)
+		if duration then
+			runFolder:SetAttribute("PhaseDurationSeconds", duration)
+			runFolder:SetAttribute("PhaseEndServerTime", phaseStart + duration)
+		else
+			runFolder:SetAttribute("PhaseDurationSeconds", 0)
+			runFolder:SetAttribute("PhaseEndServerTime", phaseStart)
+		end
+		runFolder:SetAttribute("SunsetWarning", state == "Sunset")
+	end
+
+	local function onStateChanged()
+		local state = runFolder:GetAttribute("State")
+		if state ~= lastState then
+			lastState = state
+			phaseStart = workspace:GetServerTimeNow()
+		end
+		publish()
+	end
+
+	runFolder:GetAttributeChangedSignal("State"):Connect(onStateChanged)
+	runFolder:GetAttributeChangedSignal("DevCycleScale"):Connect(publish)
+	onStateChanged()
+end
+
+return TimeService
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX39">
+				<Properties>
+					<string name="Name">SurvivalService</string>
+					<ProtectedString name="Source"><![CDATA[-- SurvivalService (server, Phase 4): authoritative survival stats.
+-- Owns per-player hunger and stamina (server tables, published as
+-- Player attributes Hunger/Stamina/Exhausted/Starving/Health for HUDs
+-- and other services). Hunger drains over time; at zero the player
+-- starves (health damage). Stamina mirrors the movement adapter
+-- states (sprint drain, dash-entry cost, regen, exhaustion lockout)
+-- using the same rates as the client, which still predicts movement
+-- locally until a later phase migrates gating server-side.
+-- Fall damage: peak downward speed while airborne is sampled on
+-- Heartbeat and charged on landing.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local SurvivalMath = require(Shared:WaitForChild("Utilities"):WaitForChild("SurvivalMath"))
+local MovementStateService = require(script.Parent:WaitForChild("MovementStateService"))
+
+local S = RunConfig.Survival
+local SurvivalService = {}
+
+local stats = {} -- [Player] = {hunger, stamina, exhausted, wasDash}
+local fallPeak = {} -- [Player] = peak downward speed this airborne spell
+
+local function publish(player, st)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	player:SetAttribute("Hunger", st.hunger)
+	player:SetAttribute("Stamina", st.stamina)
+	player:SetAttribute("Exhausted", st.exhausted)
+	player:SetAttribute("Starving", st.hunger <= 0)
+	player:SetAttribute("Health", humanoid and humanoid.Health or S.MaxHealth)
+end
+
+local function setupPlayer(player)
+	if stats[player] then
+		return
+	end
+	local st = {
+		hunger = S.MaxHunger,
+		stamina = S.MaxStamina,
+		exhausted = false,
+		wasDash = false,
+	}
+	stats[player] = st
+	publish(player, st)
+end
+
+function SurvivalService.Init()
+	for _, player in ipairs(Players:GetPlayers()) do
+		setupPlayer(player)
+	end
+	Players.PlayerAdded:Connect(setupPlayer)
+	Players.PlayerRemoving:Connect(function(player)
+		stats[player] = nil
+		fallPeak[player] = nil
+	end)
+
+	-- Fall tracking at simulation rate.
+	RunService.Heartbeat:Connect(function()
+		for player in pairs(stats) do
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if humanoid and root then
+				if humanoid.FloorMaterial == Enum.Material.Air then
+					local down = -root.AssemblyLinearVelocity.Y
+					if down > (fallPeak[player] or 0) then
+						fallPeak[player] = down
+					end
+				else
+					local peak = fallPeak[player]
+					if peak and peak > 0 then
+						local damage = SurvivalMath.fallDamage(peak, S)
+						if damage > 0 and humanoid.Health > 0 then
+							humanoid:TakeDamage(damage)
+						end
+						fallPeak[player] = 0
+					end
+				end
+			else
+				fallPeak[player] = nil
+			end
+		end
+	end)
+
+	-- Survival tick at 10 Hz.
+	task.spawn(function()
+		local lastTick = os.clock()
+		while true do
+			task.wait(0.1)
+			local now = os.clock()
+			local dt = now - lastTick
+			lastTick = now
+			if dt > 0.5 then
+				dt = 0.5
+			end
+			if dt <= 0 then
+				dt = 0.1
+			end
+			for player, st in pairs(stats) do
+				local character = player.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+				local alive = humanoid ~= nil and humanoid.Health > 0
+				local state = MovementStateService.GetState(player) or "idle"
+				local enteredDash = state == "dash" and not st.wasDash
+				st.wasDash = state == "dash"
+				if alive then
+					st.hunger = SurvivalMath.stepHunger(st.hunger, dt, S)
+					st.stamina, st.exhausted = SurvivalMath.stepStamina(
+						state, st.stamina, st.exhausted, enteredDash, dt, S)
+					if st.hunger <= 0 then
+						humanoid:TakeDamage(S.StarvationDamagePerSecond * dt)
+					end
+				end
+				publish(player, st)
+			end
+		end
+	end)
+end
+
+-- Readers for future services (HUD sync, AI, quests). Attributes above
+-- are the replicated view; these return the authoritative tables.
+function SurvivalService.Get(player)
+	return stats[player]
+end
+
+return SurvivalService
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 			<Item class="Script" referent="RBX34">
 				<Properties>
@@ -1111,12 +1504,16 @@ local Services = ServerScriptService:WaitForChild("Services")
 local MovementStateService = require(Services:WaitForChild("MovementStateService"))
 local WorldGenerationService = require(Services:WaitForChild("WorldGenerationService"))
 local GameRunService = require(Services:WaitForChild("GameRunService"))
+local TimeService = require(Services:WaitForChild("TimeService"))
+local SurvivalService = require(Services:WaitForChild("SurvivalService"))
 
 MovementStateService.Init(movementRemote)
 WorldGenerationService.Start()
 GameRunService.Start()
+TimeService.Init(GameRunService.GetFolder())
+SurvivalService.Init()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, WorldGenerationService, GameRunService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, WorldGenerationService, GameRunService, TimeService, SurvivalService)")
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -1372,16 +1769,70 @@ local fillCorner = Instance.new("UICorner")
 fillCorner.CornerRadius = UDim.new(0, 7)
 fillCorner.Parent = barFill
 
-local function updateHud()
-	local pct = math.clamp(stamina / MAX_STAMINA, 0, 1)
-	barFill.Size = UDim2.fromScale(pct, 1)
+-- Hunger bar (Phase 4): read from the server SurvivalService attribute.
+local hungerLabel = Instance.new("TextLabel")
+hungerLabel.Parent = gui
+hungerLabel.AnchorPoint = Vector2.new(0.5, 1)
+hungerLabel.Position = UDim2.new(0.5, 0, 1, -24)
+hungerLabel.Size = UDim2.new(0, 420, 0, 14)
+hungerLabel.BackgroundTransparency = 1
+hungerLabel.Font = Enum.Font.Code
+hungerLabel.TextSize = 13
+hungerLabel.TextColor3 = Color3.fromRGB(205, 210, 220)
+hungerLabel.TextXAlignment = Enum.TextXAlignment.Left
+hungerLabel.Text = "HUNGER"
+
+local hungerBarBack = Instance.new("Frame")
+hungerBarBack.Parent = gui
+hungerBarBack.AnchorPoint = Vector2.new(0.5, 1)
+hungerBarBack.Position = UDim2.new(0.5, 0, 1, -10)
+hungerBarBack.Size = UDim2.new(0, 420, 0, 10)
+hungerBarBack.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+hungerBarBack.BorderSizePixel = 0
+
+local hungerBarCorner = Instance.new("UICorner")
+hungerBarCorner.CornerRadius = UDim.new(0, 5)
+hungerBarCorner.Parent = hungerBarBack
+
+local hungerFill = Instance.new("Frame")
+hungerFill.Parent = hungerBarBack
+hungerFill.Size = UDim2.fromScale(1, 1)
+hungerFill.BackgroundColor3 = Color3.fromRGB(230, 170, 70)
+hungerFill.BorderSizePixel = 0
+
+local hungerFillCorner = Instance.new("UICorner")
+hungerFillCorner.CornerRadius = UDim.new(0, 5)
+hungerFillCorner.Parent = hungerFill
+
+local function barColorFor(pct)
 	if pct > 0.55 then
-		barFill.BackgroundColor3 = Color3.fromRGB(90, 200, 120)
+		return Color3.fromRGB(90, 200, 120)
 	elseif pct > 0.25 then
-		barFill.BackgroundColor3 = Color3.fromRGB(230, 190, 70)
-	else
-		barFill.BackgroundColor3 = Color3.fromRGB(220, 80, 80)
+		return Color3.fromRGB(230, 190, 70)
 	end
+	return Color3.fromRGB(220, 80, 80)
+end
+
+local function updateHud()
+	-- Server attributes are authoritative when present (Phase 4);
+	-- fall back to the local predicted stamina (headless mock, or
+	-- before the server's first publish).
+	local serverStamina = player:GetAttribute("Stamina")
+	local staminaValue = stamina
+	if type(serverStamina) == "number" and serverStamina == serverStamina then
+		staminaValue = serverStamina
+	end
+	local pct = math.clamp(staminaValue / MAX_STAMINA, 0, 1)
+	barFill.Size = UDim2.fromScale(pct, 1)
+	barFill.BackgroundColor3 = barColorFor(pct)
+
+	local serverHunger = player:GetAttribute("Hunger")
+	local hungerPct = 1
+	if type(serverHunger) == "number" and serverHunger == serverHunger then
+		hungerPct = math.clamp(serverHunger / 100, 0, 1)
+	end
+	hungerFill.Size = UDim2.fromScale(hungerPct, 1)
+	hungerFill.BackgroundColor3 = barColorFor(hungerPct)
 end
 
 local function onCharacter(char)
@@ -1890,6 +2341,110 @@ RunService.RenderStepped:Connect(function(dt)
 	camera.FieldOfView = camera.FieldOfView + (targetFov - camera.FieldOfView) * math.min(1, dt * 8)
 
 	updateHud()
+end)
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX42">
+				<Properties>
+					<string name="Name">TimeClient</string>
+					<ProtectedString name="Source"><![CDATA[-- TimeClient (client, Phase 4): renders the day/night cycle locally.
+-- Reads the authoritative phase timing attributes published by the
+-- server TimeService on ReplicatedStorage.GameRun, computes progress
+-- from workspace:GetServerTimeNow(), maps it through the pure
+-- DayCycle module, and applies Lighting/Atmosphere on this client.
+-- Also shows the sunset warning label. No remotes: attributes
+-- replicate server -> client automatically.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+
+local DayCycle = require(
+	ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utilities"):WaitForChild("DayCycle")
+)
+
+local DAY_AMBIENT = Color3.fromRGB(70, 72, 82)
+local NIGHT_AMBIENT = Color3.fromRGB(24, 27, 38)
+local DAY_OUTDOOR = Color3.fromRGB(110, 120, 140)
+local NIGHT_OUTDOOR = Color3.fromRGB(32, 40, 58)
+local DAY_ATMOSPHERE = Color3.fromRGB(170, 200, 190)
+local NIGHT_ATMOSPHERE = Color3.fromRGB(40, 48, 70)
+local SUNSET_ATMOSPHERE = Color3.fromRGB(232, 140, 80)
+local DAY_FOG = Color3.fromRGB(170, 190, 205)
+local NIGHT_FOG = Color3.fromRGB(16, 20, 32)
+
+local player = Players.LocalPlayer
+local gui = Instance.new("ScreenGui")
+gui.Name = "TimeHUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local warning = Instance.new("TextLabel")
+warning.Name = "SunsetWarning"
+warning.Parent = gui
+warning.AnchorPoint = Vector2.new(0.5, 0)
+warning.Position = UDim2.new(0.5, 0, 0, 28)
+warning.Size = UDim2.new(0, 520, 0, 34)
+warning.BackgroundTransparency = 1
+warning.Font = Enum.Font.GothamBold
+warning.TextSize = 20
+warning.TextColor3 = Color3.fromRGB(255, 190, 90)
+warning.Text = ""
+warning.Visible = false
+
+Lighting.FogStart = 0
+
+local atmosphere = nil
+local runFolder = nil
+
+RunService.RenderStepped:Connect(function()
+	if not runFolder then
+		runFolder = ReplicatedStorage:FindFirstChild("GameRun")
+	end
+
+	local state = "Daytime"
+	local progress = 0.55 -- pleasant mid-morning until timing arrives
+	local remaining = math.huge
+	if runFolder then
+		state = runFolder:GetAttribute("State") or state
+		local startsAt = runFolder:GetAttribute("PhaseStartServerTime")
+		local endsAt = runFolder:GetAttribute("PhaseEndServerTime")
+		local now = workspace:GetServerTimeNow()
+		progress = DayCycle.progressFor(now, startsAt, endsAt)
+		if type(endsAt) == "number" then
+			remaining = endsAt - now
+		end
+	end
+
+	local info = DayCycle.forState(state, progress)
+	Lighting.ClockTime = info.Clock
+	Lighting.Brightness = 0.55 + 1.65 * info.Daylight
+	Lighting.Ambient = NIGHT_AMBIENT:Lerp(DAY_AMBIENT, info.Daylight)
+	Lighting.OutdoorAmbient = NIGHT_OUTDOOR:Lerp(DAY_OUTDOOR, info.Daylight)
+	Lighting.FogEnd = 320 + 880 * info.Daylight
+	Lighting.FogColor = NIGHT_FOG:Lerp(DAY_FOG, info.Daylight)
+
+	if not atmosphere then
+		atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+	end
+	if atmosphere then
+		atmosphere.Density = 0.32 - 0.1 * info.Daylight + 0.08 * info.Sunset
+		local base = NIGHT_ATMOSPHERE:Lerp(DAY_ATMOSPHERE, info.Daylight)
+		atmosphere.Color = base:Lerp(SUNSET_ATMOSPHERE, info.Sunset * 0.65)
+	end
+
+	if state == "Sunset" then
+		warning.Text = "Night is falling - get to the campfire!"
+		warning.Visible = true
+	elseif state == "Daytime" and remaining < 20 then
+		warning.Text = "The sun is setting soon..."
+		warning.Visible = true
+	else
+		warning.Visible = false
+	end
 end)
 ]]></ProtectedString>
 				</Properties>

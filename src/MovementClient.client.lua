@@ -238,16 +238,70 @@ local fillCorner = Instance.new("UICorner")
 fillCorner.CornerRadius = UDim.new(0, 7)
 fillCorner.Parent = barFill
 
-local function updateHud()
-	local pct = math.clamp(stamina / MAX_STAMINA, 0, 1)
-	barFill.Size = UDim2.fromScale(pct, 1)
+-- Hunger bar (Phase 4): read from the server SurvivalService attribute.
+local hungerLabel = Instance.new("TextLabel")
+hungerLabel.Parent = gui
+hungerLabel.AnchorPoint = Vector2.new(0.5, 1)
+hungerLabel.Position = UDim2.new(0.5, 0, 1, -24)
+hungerLabel.Size = UDim2.new(0, 420, 0, 14)
+hungerLabel.BackgroundTransparency = 1
+hungerLabel.Font = Enum.Font.Code
+hungerLabel.TextSize = 13
+hungerLabel.TextColor3 = Color3.fromRGB(205, 210, 220)
+hungerLabel.TextXAlignment = Enum.TextXAlignment.Left
+hungerLabel.Text = "HUNGER"
+
+local hungerBarBack = Instance.new("Frame")
+hungerBarBack.Parent = gui
+hungerBarBack.AnchorPoint = Vector2.new(0.5, 1)
+hungerBarBack.Position = UDim2.new(0.5, 0, 1, -10)
+hungerBarBack.Size = UDim2.new(0, 420, 0, 10)
+hungerBarBack.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+hungerBarBack.BorderSizePixel = 0
+
+local hungerBarCorner = Instance.new("UICorner")
+hungerBarCorner.CornerRadius = UDim.new(0, 5)
+hungerBarCorner.Parent = hungerBarBack
+
+local hungerFill = Instance.new("Frame")
+hungerFill.Parent = hungerBarBack
+hungerFill.Size = UDim2.fromScale(1, 1)
+hungerFill.BackgroundColor3 = Color3.fromRGB(230, 170, 70)
+hungerFill.BorderSizePixel = 0
+
+local hungerFillCorner = Instance.new("UICorner")
+hungerFillCorner.CornerRadius = UDim.new(0, 5)
+hungerFillCorner.Parent = hungerFill
+
+local function barColorFor(pct)
 	if pct > 0.55 then
-		barFill.BackgroundColor3 = Color3.fromRGB(90, 200, 120)
+		return Color3.fromRGB(90, 200, 120)
 	elseif pct > 0.25 then
-		barFill.BackgroundColor3 = Color3.fromRGB(230, 190, 70)
-	else
-		barFill.BackgroundColor3 = Color3.fromRGB(220, 80, 80)
+		return Color3.fromRGB(230, 190, 70)
 	end
+	return Color3.fromRGB(220, 80, 80)
+end
+
+local function updateHud()
+	-- Server attributes are authoritative when present (Phase 4);
+	-- fall back to the local predicted stamina (headless mock, or
+	-- before the server's first publish).
+	local serverStamina = player:GetAttribute("Stamina")
+	local staminaValue = stamina
+	if type(serverStamina) == "number" and serverStamina == serverStamina then
+		staminaValue = serverStamina
+	end
+	local pct = math.clamp(staminaValue / MAX_STAMINA, 0, 1)
+	barFill.Size = UDim2.fromScale(pct, 1)
+	barFill.BackgroundColor3 = barColorFor(pct)
+
+	local serverHunger = player:GetAttribute("Hunger")
+	local hungerPct = 1
+	if type(serverHunger) == "number" and serverHunger == serverHunger then
+		hungerPct = math.clamp(serverHunger / 100, 0, 1)
+	end
+	hungerFill.Size = UDim2.fromScale(hungerPct, 1)
+	hungerFill.BackgroundColor3 = barColorFor(hungerPct)
 end
 
 local function onCharacter(char)

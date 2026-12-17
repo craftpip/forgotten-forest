@@ -87,14 +87,8 @@ local function styleSpawnAndLighting()
 		style(underlay, Color3.fromRGB(62, 48, 36), Enum.Material.Mud)
 	end
 
-	-- Fixed daytime look inherited from MapSetup; TimeService (Phase 4)
-	-- owns the day/night cycle from here.
-	Lighting.ClockTime = 13.5
-	Lighting.Brightness = 2.2
-	Lighting.Ambient = Color3.fromRGB(70, 72, 82)
-	Lighting.OutdoorAmbient = Color3.fromRGB(110, 120, 140)
-	Lighting.EnvironmentDiffuseScale = 0.45
-	Lighting.EnvironmentSpecularScale = 0.45
+	-- Lighting *values* are owned by TimeClient/TimeService (Phase 4);
+	-- generation only ensures the Atmosphere/Clouds objects exist.
 	if not Lighting:FindFirstChildOfClass("Atmosphere") then
 		local atmosphere = Instance.new("Atmosphere")
 		atmosphere.Density = 0.22
