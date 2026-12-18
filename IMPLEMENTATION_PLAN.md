@@ -49,10 +49,10 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] InventoryService: 5-slot hotbar + 8-slot backpack, stacking, drop/eat/select, data-driven ItemDefinitions with stable IDs, all-or-nothing grants (no duplication/overflow by construction + live far-spoof rejection). Backpack *upgrades*, swap-drag UI, shared storage, equipping tools: later phases (UI polish Phase 20)
 - [~] Acceptance (partial): single-client live pickup/eat/drop verified; simultaneous two-player pickup race still to run (KI-11)
 
-## Phase 6 — Resources + campfire
+## Phase 6 — Resources + campfire (DONE 2026-12-16)
 
-- [ ] ResourceService: node definitions (durability, tools, yields, visual states, respawn), chop/mine/gather/hunt/fuel
-- [ ] CampfireService: light/extinguish/refuel (fuel values/capacity), levels 1–6 radii 30→110, cooking hook, weather hooks, low-fuel warnings, protection rules server-side
+- [x] ResourceService: nodes with health/yields/visual depletion/respawn (tree/rock/berry); chop/mine/gather via validated prompt+remote. Hunting/tool requirements arrive with Phases 7/9 weapons
+- [x] CampfireService: fuel/light/burn/extinguish-relight (stick-first, levels 1–6 radii 30→110, atomic upgrade costs, level persists unlit), flame/light/particles, low-fuel warning (client), `IsProtected` server query. Cooking (Phase 10) and weather fuel effects (Phase 14) plug into the same tick later
 
 ## Phase 7 — Wildlife + combat
 

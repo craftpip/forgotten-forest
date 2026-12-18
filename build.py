@@ -54,6 +54,10 @@ inventory_math_src = read_src("Shared/Utilities/InventoryMath.lua")
 inventory_service_src = read_src("Server/InventoryService.lua")
 interaction_service_src = read_src("Server/InteractionService.lua")
 inventory_client_src = read_src("InventoryClient.client.lua")
+campfire_math_src = read_src("Shared/Utilities/CampfireMath.lua")
+resource_service_src = read_src("Server/ResourceService.lua")
+campfire_service_src = read_src("Server/CampfireService.lua")
+campfire_client_src = read_src("CampfireClient.client.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -131,7 +135,8 @@ shared_children = folder_item(
     + script_item("RBX28", "ModuleScript", "WorldGen", worldgen_util_src)
     + script_item("RBX36", "ModuleScript", "DayCycle", day_cycle_src)
     + script_item("RBX37", "ModuleScript", "SurvivalMath", survival_math_src)
-    + script_item("RBX54", "ModuleScript", "InventoryMath", inventory_math_src),
+    + script_item("RBX54", "ModuleScript", "InventoryMath", inventory_math_src)
+    + script_item("RBX62", "ModuleScript", "CampfireMath", campfire_math_src),
 )
 
 replicated_storage_children = (
@@ -143,7 +148,10 @@ replicated_storage_children = (
         + plain_item("RBX57", "RemoteEvent", "PickupItem")
         + plain_item("RBX58", "RemoteEvent", "DropItem")
         + plain_item("RBX59", "RemoteEvent", "UseItem")
-        + plain_item("RBX60", "RemoteEvent", "SelectSlot"),
+        + plain_item("RBX60", "RemoteEvent", "SelectSlot")
+        + plain_item("RBX65", "RemoteEvent", "HarvestNode")
+        + plain_item("RBX66", "RemoteEvent", "AddCampfireFuel")
+        + plain_item("RBX67", "RemoteEvent", "UpgradeCampfire"),
     )
     + folder_item("RBX29", "DevSettings", "")
 )
@@ -157,7 +165,9 @@ server_script_children = folder_item(
     + script_item("RBX38", "ModuleScript", "TimeService", time_service_src)
     + script_item("RBX39", "ModuleScript", "SurvivalService", survival_service_src)
     + script_item("RBX55", "ModuleScript", "InteractionService", interaction_service_src)
-    + script_item("RBX56", "ModuleScript", "InventoryService", inventory_service_src),
+    + script_item("RBX56", "ModuleScript", "InventoryService", inventory_service_src)
+    + script_item("RBX63", "ModuleScript", "ResourceService", resource_service_src)
+    + script_item("RBX64", "ModuleScript", "CampfireService", campfire_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
@@ -207,6 +217,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">InventoryClient</string>
 					<ProtectedString name="Source"><![CDATA[{inventory_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX68">
+				<Properties>
+					<string name="Name">CampfireClient</string>
+					<ProtectedString name="Source"><![CDATA[{campfire_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>

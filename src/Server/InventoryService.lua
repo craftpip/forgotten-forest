@@ -178,4 +178,35 @@ function InventoryService.GetSelected(player)
 	return state and state.Selected or 1
 end
 
+-- Capacity/count queries for other services (gathering, campfire).
+function InventoryService.CanFit(player, itemId, count)
+	local state = inventories[player]
+	if not state then
+		return false
+	end
+	return InventoryMath.canFit(state.Inv, ItemDefinitions, itemId, count)
+end
+
+function InventoryService.CountItem(player, itemId)
+	local state = inventories[player]
+	if not state then
+		return 0
+	end
+	return InventoryMath.countItem(state.Inv, itemId)
+end
+
+-- Removes items by id across stacks (crafting/campfire costs). Only
+-- call after a canAfford check; returns the amount actually removed.
+function InventoryService.RemoveItemById(player, itemId, count)
+	local state = inventories[player]
+	if not state then
+		return 0
+	end
+	local removed = InventoryMath.removeItem(state.Inv, itemId, count)
+	if removed > 0 then
+		publish(player)
+	end
+	return removed
+end
+
 return InventoryService

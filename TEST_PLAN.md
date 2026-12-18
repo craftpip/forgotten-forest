@@ -9,8 +9,9 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 3. `lua5.4 tests/worldgen_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 4. `lua5.4 tests/phase4_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 5. `lua5.4 tests/phase5_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
-6. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
-7. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+6. `lua5.4 tests/phase6_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
+7. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+8. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
 
@@ -86,3 +87,7 @@ See the Phase 4 table in PROGRESS.md. Summary: `phase4_test.lua` passes headless
 ## Phase 5 results (2026-12-16) — incl. requested Phases 1–4 regression
 
 Per user request, Phases 1–4 were re-tested live before Phase 5 verification (details in PROGRESS.md Phase 5 table): Phase 1 spoof/rate-limit sequence via server-side recorder (`idle->walk->idle`); Phase 2 camera toggle both ways, crouch-suppresses-sprint, dash burst (44.0/JumpPower 0); Phase 3 ready/validation/Daytime; Phase 4 midnight clock wrap + exact hunger rate. All passed. Phase 5 live: far-spoof pickup rejected (snapshot empty, pickups intact), near pickup granted (`berry:3`), eat restored +25 hunger, drop spawned world pickup, invalid remotes rejected with snapshot unchanged, selection highlight works. **Not verified:** simultaneous two-client pickup race (KI-11).
+
+## Phase 6 results (2026-12-16)
+
+Headless `phase6_test.lua` passes (campfire radii/costs, fuel clamp/burn, atomic upgrade payment). Studio (applied via MCP into the open instance, no restart): ResourceService converted 40 trees/20 rocks/12 berry bushes; single harvest granted wood+2/stick+1 with node health 3→2; automated loop gathered exactly 24 wood/12 stick/12 stone; campfire upgrade 1→2 deducted exact costs (radius 45); stick-first fueling lit the fire (flame visible, light on), burn tick decreased fuel, LowFuel warning visible at <30 s. **Not verified live:** node respawn after 120–180 s timers, prompt-hold path distinct from the identical remote handler, cooking/weather hooks (later phases).

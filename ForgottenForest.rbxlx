@@ -81,6 +81,9 @@ RunConfig.Remotes = {
 	DropItem = "DropItem", -- client -> server, (slotIndex, count)
 	UseItem = "UseItem", -- client -> server, (slotIndex)
 	SelectSlot = "SelectSlot", -- client -> server, (hotbarIndex)
+	HarvestNode = "HarvestNode", -- client -> server, (node Instance)
+	AddCampfireFuel = "AddCampfireFuel", -- client -> server, ()
+	UpgradeCampfire = "UpgradeCampfire", -- client -> server, ()
 	-- Minimum seconds between accepted MovementState updates per player.
 	-- State changes are rare (a few per second at most); anything faster
 	-- is spam. Server enforces it; see MovementStateService.
@@ -159,6 +162,46 @@ RunConfig.Inventory = {
 	BackpackSlots = 8,
 	TotalSlots = 13,
 	PickupMaxDistance = 12, -- studs, server-validated on every pickup
+}
+
+-- Resource gathering (MASTER_PLAN Phase 6). Node yields/health are
+-- per-harvest-hit; respawn timers restore depleted nodes.
+RunConfig.Resources = {
+	MaxDistance = 14, -- server-validated harvest range (studs)
+	TreeHealth = 3,
+	TreeWoodYield = 2,
+	TreeStickYield = 1,
+	TreeRespawnSeconds = 120,
+	RockHealth = 2,
+	RockStoneYield = 2,
+	RockRespawnSeconds = 180,
+	BerryHealth = 1,
+	BerryYield = 2,
+	BerryRespawnSeconds = 90,
+	MaxTreeNodes = 40,
+	MaxRockNodes = 20,
+	BerryBushCount = 12,
+	NodeSearchRadius = 200, -- only nodes this close to camp convert to harvestable
+	PlayerHarvestCooldownSeconds = 0.4,
+}
+
+-- Campfire (MASTER_PLAN Phase 6.3-6.5). Fuel is tracked in seconds of
+-- burn time; permanent level is separate from remaining fuel.
+RunConfig.Campfire = {
+	FuelPerWoodSeconds = 45,
+	FuelPerStickSeconds = 12,
+	BaseCapacitySeconds = 180,
+	CapacityPerLevelSeconds = 120,
+	LowFuelWarningSeconds = 30,
+	LevelRadii = { 30, 45, 60, 75, 90, 110 }, -- protection radius by level
+	UpgradeCosts = {
+		[2] = { { Id = "wood", Count = 20 }, { Id = "stone", Count = 10 } },
+		[3] = { { Id = "wood", Count = 35 }, { Id = "stone", Count = 20 }, { Id = "stick", Count = 10 } },
+		[4] = { { Id = "wood", Count = 50 }, { Id = "stone", Count = 35 } },
+		[5] = { { Id = "wood", Count = 70 }, { Id = "stone", Count = 50 }, { Id = "stick", Count = 20 } },
+		[6] = { { Id = "wood", Count = 100 }, { Id = "stone", Count = 80 }, { Id = "stick", Count = 30 } },
+	},
+	MaxDistance = 14, -- server-validated fuel/upgrade range (studs)
 }
 
 return RunConfig
@@ -786,6 +829,87 @@ return InventoryMath
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX62">
+				<Properties>
+					<string name="Name">CampfireMath</string>
+					<ProtectedString name="Source"><![CDATA[-- CampfireMath: pure campfire fuel/upgrade arithmetic (Phase 6).
+-- No Roblox APIs. CampfireService applies these server-side;
+-- headless tests drive the same functions with RunConfig.Campfire.
+
+local CampfireMath = {}
+
+local function finite(value, fallback)
+	if type(value) ~= "number" or value ~= value then
+		return fallback
+	end
+	return value
+end
+
+function CampfireMath.capacityForLevel(level, cfg)
+	local lvl = math.floor(finite(level, 1))
+	if lvl < 1 then
+		lvl = 1
+	end
+	return cfg.BaseCapacitySeconds + (lvl - 1) * cfg.CapacityPerLevelSeconds
+end
+
+function CampfireMath.protectionRadius(level, cfg)
+	local lvl = math.floor(finite(level, 1))
+	local radius = cfg.LevelRadii[lvl]
+	if radius == nil then
+		radius = cfg.LevelRadii[#cfg.LevelRadii]
+	end
+	return radius
+end
+
+-- Adds burn seconds, clamped to capacity. Returns new fuel, added.
+function CampfireMath.addFuel(fuel, secondsToAdd, capacity)
+	local current = math.max(0, finite(fuel, 0))
+	local add = math.max(0, finite(secondsToAdd, 0))
+	local room = math.max(0, capacity - current)
+	local added = math.min(room, add)
+	return current + added, added
+end
+
+-- Burns dt seconds. Returns new fuel, lit (fuel > 0 after burn).
+function CampfireMath.burn(fuel, dt)
+	local remaining = math.max(0, finite(fuel, 0) - math.max(0, finite(dt, 0)))
+	return remaining, remaining > 0
+end
+
+-- counts: { [itemId] = n }. cost: array of {Id=, Count=}.
+function CampfireMath.canAfford(counts, cost)
+	if not cost then
+		return false
+	end
+	for _, entry in ipairs(cost) do
+		if (counts[entry.Id] or 0) < entry.Count then
+			return false
+		end
+	end
+	return true
+end
+
+-- Returns a NEW counts table minus cost, or nil when unaffordable.
+-- Callers only commit when non-nil (atomic upgrade payment).
+function CampfireMath.applyCost(counts, cost)
+	if not CampfireMath.canAfford(counts, cost) then
+		return nil
+	end
+	local result = {}
+	for id, n in pairs(counts) do
+		result[id] = n
+	end
+	for _, entry in ipairs(cost) do
+		result[entry.Id] = (result[entry.Id] or 0) - entry.Count
+	end
+	return result
+end
+
+return CampfireMath
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 		</Item>
 		<Item class="Folder" referent="RBX26">
@@ -815,6 +939,21 @@ return InventoryMath
 			<Item class="RemoteEvent" referent="RBX60">
 				<Properties>
 					<string name="Name">SelectSlot</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX65">
+				<Properties>
+					<string name="Name">HarvestNode</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX66">
+				<Properties>
+					<string name="Name">AddCampfireFuel</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX67">
+				<Properties>
+					<string name="Name">UpgradeCampfire</string>
 				</Properties>
 			</Item>
 		</Item>
@@ -2144,7 +2283,726 @@ function InventoryService.GetSelected(player)
 	return state and state.Selected or 1
 end
 
+-- Capacity/count queries for other services (gathering, campfire).
+function InventoryService.CanFit(player, itemId, count)
+	local state = inventories[player]
+	if not state then
+		return false
+	end
+	return InventoryMath.canFit(state.Inv, ItemDefinitions, itemId, count)
+end
+
+function InventoryService.CountItem(player, itemId)
+	local state = inventories[player]
+	if not state then
+		return 0
+	end
+	return InventoryMath.countItem(state.Inv, itemId)
+end
+
+-- Removes items by id across stacks (crafting/campfire costs). Only
+-- call after a canAfford check; returns the amount actually removed.
+function InventoryService.RemoveItemById(player, itemId, count)
+	local state = inventories[player]
+	if not state then
+		return 0
+	end
+	local removed = InventoryMath.removeItem(state.Inv, itemId, count)
+	if removed > 0 then
+		publish(player)
+	end
+	return removed
+end
+
 return InventoryService
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX63">
+				<Properties>
+					<string name="Name">ResourceService</string>
+					<ProtectedString name="Source"><![CDATA[-- ResourceService (server, Phase 6): harvestable resource nodes.
+-- After world generation, nearby decorative trees/rocks convert into
+-- harvestable nodes and berry bushes are planted around camp. Every
+-- harvest is validated server-side (node exists in our table, not
+-- depleted, player alive, distance, per-player cooldown, inventory
+-- capacity) before yields are granted via InventoryService; nodes
+-- deplete visually (canopy/trunk, rock size, berry dots) and respawn
+-- on timers from RunConfig.Resources. Access is by ProximityPrompt
+-- or the HarvestNode remote — both run the identical handler.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+
+local R = RunConfig.Resources
+local ResourceService = {}
+
+local nodes = {} -- [Instance] = {type, health, maxHealth, rootPart, prompt, depleted, respawnAt, originals, yields}
+local lastHarvestAt = {} -- [Player] = os.clock()
+
+local YIELDS = {
+	tree = { { Id = "wood", Count = R.TreeWoodYield }, { Id = "stick", Count = R.TreeStickYield } },
+	rock = { { Id = "stone", Count = R.RockStoneYield } },
+	berry = { { Id = "berry", Count = R.BerryYield } },
+}
+local MAX_HEALTH = { tree = R.TreeHealth, rock = R.RockHealth, berry = R.BerryHealth }
+local RESPAWN_SECONDS = { tree = R.TreeRespawnSeconds, rock = R.RockRespawnSeconds, berry = R.BerryRespawnSeconds }
+local PROMPT_TEXT = {
+	tree = { Action = "Harvest Wood", Object = "Tree" },
+	rock = { Action = "Mine Stone", Object = "Rock" },
+	berry = { Action = "Pick Berries", Object = "Berry Bush" },
+}
+local HOLD_SECONDS = { tree = 0.9, rock = 0.9, berry = 0.3 }
+
+local function snapshotOriginals(parts)
+	local originals = {}
+	for _, part in ipairs(parts) do
+		table.insert(originals, {
+			part = part,
+			size = part.Size,
+			cframe = part.CFrame,
+			transparency = part.Transparency,
+		})
+	end
+	return originals
+end
+
+local function deplete(node)
+	node.depleted = true
+	node.respawnAt = os.clock() + RESPAWN_SECONDS[node.type]
+	local inst = node.instance
+	inst:SetAttribute("Depleted", true)
+	inst:SetAttribute("ResourceHealth", 0)
+	if node.prompt then
+		node.prompt.Enabled = false
+		node.prompt.ActionText = "Depleted"
+	end
+	for _, entry in ipairs(node.originals) do
+		local part = entry.part
+		if not part.Parent then
+			continue
+		end
+		if node.type == "tree" then
+			if part.Material == Enum.Material.LeafyGrass then
+				part.Transparency = 1
+			elseif part.Material == Enum.Material.Wood and part.Shape == Enum.PartType.Cylinder then
+				local shrink = math.max(0, entry.size.X - 1.6)
+				part.Size = Vector3.new(1.6, entry.size.Y, entry.size.Z)
+				part.CFrame = CFrame.new(entry.cframe.Position - Vector3.new(0, shrink / 2, 0)) * (entry.cframe - entry.cframe.Position)
+			end
+		elseif node.type == "rock" then
+			local newSize = entry.size * 0.35
+			part.Size = newSize
+			part.CFrame = CFrame.new(entry.cframe.Position - Vector3.new(0, (entry.size.Y - newSize.Y) / 2, 0)) * (entry.cframe - entry.cframe.Position)
+		elseif node.type == "berry" then
+			if part.Name == "BerryDot" then
+				part.Transparency = 1
+			end
+		end
+	end
+end
+
+local function restore(node)
+	node.depleted = false
+	node.health = node.maxHealth
+	node.instance:SetAttribute("Depleted", false)
+	node.instance:SetAttribute("ResourceHealth", node.health)
+	for _, entry in ipairs(node.originals) do
+		if entry.part.Parent then
+			entry.part.Size = entry.size
+			entry.part.CFrame = entry.cframe
+			entry.part.Transparency = entry.transparency
+		end
+	end
+	if node.prompt then
+		node.prompt.Enabled = true
+		node.prompt.ActionText = PROMPT_TEXT[node.type].Action
+	end
+end
+
+local function attemptHarvest(player, instance)
+	if typeof(instance) ~= "Instance" then
+		return false
+	end
+	local node = nodes[instance]
+	if not node or node.depleted then
+		return false
+	end
+	local now = os.clock()
+	local last = lastHarvestAt[player]
+	if last and (now - last) < R.PlayerHarvestCooldownSeconds then
+		return false
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or not root then
+		return false
+	end
+	if (root.Position - node.rootPart.Position).Magnitude > R.MaxDistance then
+		return false
+	end
+	-- Capacity pre-check for every yield before any node damage.
+	for _, yield in ipairs(node.yields) do
+		if not InventoryService.CanFit(player, yield.Id, yield.Count) then
+			return false
+		end
+	end
+	lastHarvestAt[player] = now
+	for _, yield in ipairs(node.yields) do
+		InventoryService.AddItemForPlayer(player, yield.Id, yield.Count)
+	end
+	node.health -= 1
+	instance:SetAttribute("ResourceHealth", node.health)
+	if node.health <= 0 then
+		deplete(node)
+	end
+	return true
+end
+
+local function makePrompt(node)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "HarvestPrompt"
+	prompt.ActionText = PROMPT_TEXT[node.type].Action
+	prompt.ObjectText = PROMPT_TEXT[node.type].Object
+	prompt.MaxActivationDistance = R.MaxDistance
+	prompt.HoldDuration = HOLD_SECONDS[node.type]
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = node.rootPart
+	node.prompt = prompt
+	local instance = node.instance
+	prompt.Triggered:Connect(function(player)
+		attemptHarvest(player, instance)
+	end)
+end
+
+local function registerNode(instance, nodeType, rootPart, parts)
+	local node = {
+		type = nodeType,
+		instance = instance,
+		rootPart = rootPart,
+		health = MAX_HEALTH[nodeType],
+		maxHealth = MAX_HEALTH[nodeType],
+		depleted = false,
+		respawnAt = 0,
+		originals = snapshotOriginals(parts),
+		yields = YIELDS[nodeType],
+		prompt = nil,
+	}
+	nodes[instance] = node
+	instance:SetAttribute("ResourceType", nodeType)
+	instance:SetAttribute("ResourceHealth", node.health)
+	instance:SetAttribute("Depleted", false)
+	makePrompt(node)
+	return node
+end
+
+local function convertTrees(vegetation)
+	local candidates = {}
+	for _, child in ipairs(vegetation:GetChildren()) do
+		if child:IsA("Model") and child.Name == "Tree" then
+			local pos = child:GetPivot().Position
+			local dist = math.sqrt(pos.X * pos.X + pos.Z * pos.Z)
+			if dist <= R.NodeSearchRadius then
+				table.insert(candidates, { model = child, dist = dist })
+			end
+		end
+	end
+	table.sort(candidates, function(a, b)
+		return a.dist < b.dist
+	end)
+	local converted = 0
+	for _, candidate in ipairs(candidates) do
+		if converted >= R.MaxTreeNodes then
+			break
+		end
+		local model = candidate.model
+		local trunk = nil
+		local parts = {}
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("BasePart") then
+				table.insert(parts, part)
+				if not trunk and part.Material == Enum.Material.Wood then
+					trunk = part
+				end
+			end
+		end
+		if trunk then
+			registerNode(model, "tree", trunk, parts)
+			converted += 1
+		end
+	end
+	return converted
+end
+
+local function convertRocks(vegetation)
+	local candidates = {}
+	for _, child in ipairs(vegetation:GetChildren()) do
+		if child:IsA("BasePart") and child.Material == Enum.Material.Slate then
+			local pos = child.Position
+			local dist = math.sqrt(pos.X * pos.X + pos.Z * pos.Z)
+			if dist <= R.NodeSearchRadius then
+				table.insert(candidates, { part = child, dist = dist })
+			end
+		end
+	end
+	table.sort(candidates, function(a, b)
+		return a.dist < b.dist
+	end)
+	local converted = 0
+	for _, candidate in ipairs(candidates) do
+		if converted >= R.MaxRockNodes then
+			break
+		end
+		registerNode(candidate.part, "rock", candidate.part, { candidate.part })
+		converted += 1
+	end
+	return converted
+end
+
+local function groundYAt(x, z, excludeFolder)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { excludeFolder }
+	local hit = workspace:Raycast(Vector3.new(x, 300, z), Vector3.new(0, -400, 0), params)
+	if hit then
+		return hit.Position.Y
+	end
+	return nil
+end
+
+local function plantBerryBushes(generated, campsite)
+	local WorldGen = require(Shared:WaitForChild("Utilities"):WaitForChild("WorldGen"))
+	local worldSeed = generated:GetAttribute("WorldSeed") or 1
+	local rng = Random.new(WorldGen.chunkStreamSeed(worldSeed, 0, 0, WorldGen.Stream.Resources))
+	local folder = Instance.new("Folder")
+	folder.Name = "BerryBushes"
+	folder.Parent = generated
+	local planted = 0
+	local attempts = 0
+	while planted < R.BerryBushCount and attempts < 200 do
+		attempts += 1
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local dist = rng:NextNumber(45, 170)
+		local x = math.cos(angle) * dist
+		local z = math.sin(angle) * dist
+		local y = groundYAt(x, z, generated)
+		if y then
+			local model = Instance.new("Model")
+			model.Name = "BerryBush"
+			local base = CFrame.new(x, y, z)
+			local main = Instance.new("Part")
+			main.Shape = Enum.PartType.Ball
+			main.Size = Vector3.new(2.2, 1.6, 2.2)
+			main.CFrame = base * CFrame.new(0, 0.9, 0)
+			main.Color = Color3.fromRGB(56, 102, 46)
+			main.Material = Enum.Material.LeafyGrass
+			main.Anchored = true
+			main.TopSurface = Enum.SurfaceType.Smooth
+			main.BottomSurface = Enum.SurfaceType.Smooth
+			main.Parent = model
+			for i = 1, 6 do
+				local a = (i / 6) * math.pi * 2
+				local dot = Instance.new("Part")
+				dot.Name = "BerryDot"
+				dot.Shape = Enum.PartType.Ball
+				dot.Size = Vector3.new(0.4, 0.4, 0.4)
+				dot.CFrame = base * CFrame.new(math.cos(a) * 0.95, 1.3 + (i % 2) * 0.35, math.sin(a) * 0.95)
+				dot.Color = Color3.fromRGB(205, 45, 70)
+				dot.Material = Enum.Material.SmoothPlastic
+				dot.Anchored = true
+				dot.TopSurface = Enum.SurfaceType.Smooth
+				dot.BottomSurface = Enum.SurfaceType.Smooth
+				dot.Parent = model
+			end
+			model.WorldPivot = main.CFrame
+			model.Parent = folder
+			registerNode(model, "berry", main, model:GetDescendants())
+			planted += 1
+		end
+	end
+	return planted
+end
+
+function ResourceService.Init(harvestRemote)
+	if harvestRemote then
+		harvestRemote.OnServerEvent:Connect(function(player, rawInstance)
+			attemptHarvest(player, rawInstance)
+		end)
+	end
+
+	Players.PlayerRemoving:Connect(function(player)
+		lastHarvestAt[player] = nil
+	end)
+
+	task.spawn(function()
+		local generated = workspace:WaitForChild("GeneratedWorld")
+		while generated:GetAttribute("Ready") ~= true do
+			task.wait(0.5)
+		end
+		local vegetation = generated:WaitForChild("Vegetation")
+		local campsite = generated:WaitForChild("Campsite")
+		local trees = convertTrees(vegetation)
+		local rocks = convertRocks(vegetation)
+		local berries = plantBerryBushes(generated, campsite)
+		generated:SetAttribute("TreeNodes", trees)
+		generated:SetAttribute("RockNodes", rocks)
+		generated:SetAttribute("BerryNodes", berries)
+		print(string.format(
+			"[ForgottenForest] ResourceService ready trees=%d rocks=%d berryBushes=%d",
+			trees, rocks, berries))
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			for _, node in pairs(nodes) do
+				if node.depleted and os.clock() >= node.respawnAt then
+					restore(node)
+				end
+			end
+		end
+	end)
+end
+
+ResourceService.AttemptHarvest = attemptHarvest
+
+return ResourceService
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX64">
+				<Properties>
+					<string name="Name">CampfireService</string>
+					<ProtectedString name="Source"><![CDATA[-- CampfireService (server, Phase 6): the campsite campfire.
+-- Owns the unlit pit placed by WorldGenerationService at the campsite:
+-- players add fuel (sticks first, then wood) through the pit prompt
+-- (or AddCampfireFuel remote — identical handler), upgrading burns
+-- inventory resources atomically, and a 1-second tick burns fuel down.
+-- Permanent level is separate from remaining fuel: going out removes
+-- protection but never erases upgrades. Protection queries
+-- (IsProtected) are for enemy AI (Phase 8): lit fire hesitates
+-- supernatural creatures inside its radius. All interactions are
+-- server-validated (alive, distance, inventory, rate limit).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local CampfireMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CampfireMath"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+
+local C = RunConfig.Campfire
+local CampfireService = {}
+
+local pit = nil -- Model (GeneratedWorld.Campsite.CampfirePit)
+local pitRoot = nil -- BasePart at pit center (distance/prompts anchor)
+local state = {
+	fuel = 0,
+	level = 1,
+	lit = false,
+}
+local flameParts = {}
+local fireLight = nil
+local fireEmitter = nil
+local fuelPrompt = nil
+local upgradePrompt = nil
+local lastActionAt = {} -- [Player] = os.clock()
+
+local function publish()
+	if not pit then
+		return
+	end
+	pit:SetAttribute("FuelSeconds", math.floor(state.fuel))
+	pit:SetAttribute("Level", state.level)
+	pit:SetAttribute("Lit", state.lit)
+	pit:SetAttribute("ProtectionRadius", CampfireMath.protectionRadius(state.level, C))
+	pit:SetAttribute("LowFuel", state.lit and state.fuel < C.LowFuelWarningSeconds)
+	if fuelPrompt then
+		fuelPrompt.ActionText = state.lit and "Add Fuel" or "Light Campfire (add fuel)"
+	end
+end
+
+local function setFlameVisible(visible)
+	for _, part in ipairs(flameParts) do
+		part.Transparency = visible and 0 or 1
+	end
+	if fireLight then
+		fireLight.Enabled = visible
+	end
+	if fireEmitter then
+		fireEmitter.Enabled = visible
+	end
+end
+
+local function inRange(player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or not root or not pitRoot then
+		return false
+	end
+	return (root.Position - pitRoot.Position).Magnitude <= C.MaxDistance
+end
+
+local function rateLimited(player)
+	local now = os.clock()
+	local last = lastActionAt[player]
+	if last and (now - last) < 0.25 then
+		return true
+	end
+	lastActionAt[player] = now
+	return false
+end
+
+local function attemptAddFuel(player)
+	if not pit or rateLimited(player) or not inRange(player) then
+		return false
+	end
+	-- Consume sticks first (cheap fuel), then wood.
+	local itemId = nil
+	local seconds = 0
+	if InventoryService.CountItem(player, "stick") >= 1 then
+		itemId, seconds = "stick", C.FuelPerStickSeconds
+	elseif InventoryService.CountItem(player, "wood") >= 1 then
+		itemId, seconds = "wood", C.FuelPerWoodSeconds
+	else
+		return false
+	end
+	if InventoryService.RemoveItemById(player, itemId, 1) < 1 then
+		return false
+	end
+	local capacity = CampfireMath.capacityForLevel(state.level, C)
+	state.fuel = CampfireMath.addFuel(state.fuel, seconds, capacity)
+	state.lit = state.fuel > 0
+	setFlameVisible(state.lit)
+	publish()
+	return true
+end
+
+local function attemptUpgrade(player)
+	if not pit or rateLimited(player) or not inRange(player) then
+		return false
+	end
+	local nextLevel = state.level + 1
+	local cost = C.UpgradeCosts[nextLevel]
+	if not cost then
+		return false
+	end
+	local counts = {}
+	for _, entry in ipairs(cost) do
+		counts[entry.Id] = InventoryService.CountItem(player, entry.Id)
+	end
+	if not CampfireMath.canAfford(counts, cost) then
+		return false
+	end
+	for _, entry in ipairs(cost) do
+		InventoryService.RemoveItemById(player, entry.Id, entry.Count)
+	end
+	state.level = nextLevel
+	publish()
+	return true
+end
+
+local function buildFlameVisuals()
+	local base = pitRoot.CFrame
+	local function newPart(name, shape, size, offset, color, material)
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Shape = shape
+		part.Size = size
+		part.CFrame = base * CFrame.new(offset)
+		part.Color = color
+		part.Material = material
+		part.Anchored = true
+		part.CanCollide = false
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Transparency = 1
+		part.Parent = pit
+		return part
+	end
+	table.insert(flameParts, newPart("FlameOuter", Enum.PartType.Ball, Vector3.new(1.6, 2.6, 1.6), Vector3.new(0, 1.5, 0), Color3.fromRGB(255, 120, 30), Enum.Material.Neon))
+	table.insert(flameParts, newPart("FlameInner", Enum.PartType.Ball, Vector3.new(0.9, 1.7, 0.9), Vector3.new(0, 1.2, 0), Color3.fromRGB(255, 200, 80), Enum.Material.Neon))
+
+	fireLight = Instance.new("PointLight")
+	fireLight.Name = "CampfireLight"
+	fireLight.Color = Color3.fromRGB(255, 150, 60)
+	fireLight.Brightness = 2
+	fireLight.Range = 30
+	fireLight.Enabled = false
+	fireLight.Parent = pitRoot
+
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "FlameFx"
+	attachment.Position = Vector3.new(0, 1, 0)
+	attachment.Parent = pitRoot
+	fireEmitter = Instance.new("ParticleEmitter")
+	fireEmitter.Name = "Flames"
+	fireEmitter.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	fireEmitter.Rate = 24
+	fireEmitter.Lifetime = NumberRange.new(0.4, 0.9)
+	fireEmitter.Speed = NumberRange.new(2, 4)
+	fireEmitter.SpreadAngle = Vector2.new(20, 20)
+	fireEmitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.2),
+		NumberSequenceKeypoint.new(1, 3),
+	})
+	fireEmitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	fireEmitter.Color = ColorSequence.new(Color3.fromRGB(255, 160, 70))
+	fireEmitter.Enabled = false
+	fireEmitter.Parent = attachment
+end
+
+local function buildPrompts()
+	fuelPrompt = Instance.new("ProximityPrompt")
+	fuelPrompt.Name = "FuelPrompt"
+	fuelPrompt.ActionText = "Light Campfire (add fuel)"
+	fuelPrompt.ObjectText = "Campfire"
+	fuelPrompt.MaxActivationDistance = C.MaxDistance
+	fuelPrompt.HoldDuration = 0.3
+	fuelPrompt.RequiresLineOfSight = false
+	fuelPrompt.Parent = pitRoot
+	fuelPrompt.Triggered:Connect(function(player)
+		attemptAddFuel(player)
+	end)
+
+	-- Sign post beside the pit carries the upgrade prompt.
+	local signBase = pitRoot.CFrame * CFrame.new(2.8, 0, 2.2)
+	local post = Instance.new("Part")
+	post.Name = "UpgradeSign"
+	post.Size = Vector3.new(0.4, 3.2, 0.4)
+	post.CFrame = signBase * CFrame.new(0, 1.6, 0)
+	post.Color = Color3.fromRGB(84, 55, 28)
+	post.Material = Enum.Material.Wood
+	post.Anchored = true
+	post.TopSurface = Enum.SurfaceType.Smooth
+	post.BottomSurface = Enum.SurfaceType.Smooth
+	post.Parent = pit
+	local board = Instance.new("Part")
+	board.Name = "UpgradeBoard"
+	board.Size = Vector3.new(2.2, 1.4, 0.25)
+	board.CFrame = signBase * CFrame.new(0, 2.8, 0)
+	board.Color = Color3.fromRGB(120, 80, 45)
+	board.Material = Enum.Material.WoodPlanks
+	board.Anchored = true
+	board.TopSurface = Enum.SurfaceType.Smooth
+	board.BottomSurface = Enum.SurfaceType.Smooth
+	board.Parent = pit
+
+	upgradePrompt = Instance.new("ProximityPrompt")
+	upgradePrompt.Name = "UpgradePrompt"
+	upgradePrompt.ActionText = "Upgrade Campfire"
+	upgradePrompt.ObjectText = "Campfire Lv1"
+	upgradePrompt.MaxActivationDistance = C.MaxDistance
+	upgradePrompt.HoldDuration = 0.3
+	upgradePrompt.RequiresLineOfSight = false
+	upgradePrompt.Parent = board
+	upgradePrompt.Triggered:Connect(function(player)
+		if attemptUpgrade(player) and upgradePrompt then
+			upgradePrompt.ObjectText = "Campfire Lv" .. tostring(state.level)
+		end
+	end)
+end
+
+function CampfireService.Init(fuelRemote, upgradeRemote)
+	if fuelRemote then
+		fuelRemote.OnServerEvent:Connect(function(player)
+			attemptAddFuel(player)
+		end)
+	end
+	if upgradeRemote then
+		upgradeRemote.OnServerEvent:Connect(function(player)
+			if attemptUpgrade(player) and upgradePrompt then
+				upgradePrompt.ObjectText = "Campfire Lv" .. tostring(state.level)
+			end
+		end)
+	end
+
+	Players.PlayerRemoving:Connect(function(player)
+		lastActionAt[player] = nil
+	end)
+
+	task.spawn(function()
+		local generated = workspace:WaitForChild("GeneratedWorld")
+		while generated:GetAttribute("Ready") ~= true do
+			task.wait(0.5)
+		end
+		local campsite = generated:WaitForChild("Campsite")
+		pit = campsite:WaitForChild("CampfirePit")
+		-- Anchor distance/prompts on the pit's first BasePart.
+		local pivotPart = pit.PrimaryPart
+		if not pivotPart then
+			for _, descendant in ipairs(pit:GetDescendants()) do
+				if descendant:IsA("BasePart") then
+					pivotPart = descendant
+					break
+				end
+			end
+		end
+		pitRoot = pivotPart
+		if not pitRoot then
+			warn("[Campfire] CampfirePit has no BasePart anchor; service idle")
+			return
+		end
+		buildFlameVisuals()
+		buildPrompts()
+		publish()
+		print("[ForgottenForest] CampfireService ready (unlit, level 1, radius 30)")
+	end)
+
+	task.spawn(function()
+		local lastTick = os.clock()
+		while true do
+			task.wait(1)
+			local now = os.clock()
+			local dt = now - lastTick
+			lastTick = now
+			if pit and state.lit then
+				local fuel, lit = CampfireMath.burn(state.fuel, dt)
+				state.fuel = fuel
+				if lit ~= state.lit then
+					state.lit = lit
+					setFlameVisible(lit)
+				end
+				publish()
+			end
+		end
+	end)
+end
+
+-- Protection query for enemy AI / future services: true when a lit
+-- campfire's radius covers the position. Level upgrades persist even
+-- while unlit; protection does not.
+function CampfireService.GetProtectionAt(position)
+	if not pit or not pitRoot or not state.lit then
+		return nil
+	end
+	local radius = CampfireMath.protectionRadius(state.level, C)
+	local distance = (Vector3.new(position.X, 0, position.Z) - Vector3.new(pitRoot.Position.X, 0, pitRoot.Position.Z)).Magnitude
+	if distance <= radius then
+		return { Level = state.level, Radius = radius, Distance = distance }
+	end
+	return nil
+end
+
+function CampfireService.IsProtected(position)
+	return CampfireService.GetProtectionAt(position) ~= nil
+end
+
+CampfireService.AttemptAddFuel = attemptAddFuel
+CampfireService.AttemptUpgrade = attemptUpgrade
+
+return CampfireService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -2187,6 +3045,9 @@ local pickupRemote = ensureRemote(RunConfig.Remotes.PickupItem)
 local dropRemote = ensureRemote(RunConfig.Remotes.DropItem)
 local useRemote = ensureRemote(RunConfig.Remotes.UseItem)
 local selectRemote = ensureRemote(RunConfig.Remotes.SelectSlot)
+local harvestRemote = ensureRemote(RunConfig.Remotes.HarvestNode)
+local fuelRemote = ensureRemote(RunConfig.Remotes.AddCampfireFuel)
+local upgradeRemote = ensureRemote(RunConfig.Remotes.UpgradeCampfire)
 
 local Services = ServerScriptService:WaitForChild("Services")
 local MovementStateService = require(Services:WaitForChild("MovementStateService"))
@@ -2196,6 +3057,8 @@ local TimeService = require(Services:WaitForChild("TimeService"))
 local SurvivalService = require(Services:WaitForChild("SurvivalService"))
 local InventoryService = require(Services:WaitForChild("InventoryService"))
 local InteractionService = require(Services:WaitForChild("InteractionService"))
+local ResourceService = require(Services:WaitForChild("ResourceService"))
+local CampfireService = require(Services:WaitForChild("CampfireService"))
 
 MovementStateService.Init(movementRemote)
 InventoryService.Init({
@@ -2208,8 +3071,10 @@ WorldGenerationService.Start()
 GameRunService.Start()
 TimeService.Init(GameRunService.GetFolder())
 SurvivalService.Init()
+ResourceService.Init(harvestRemote)
+CampfireService.Init(fuelRemote, upgradeRemote)
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService)")
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -3315,6 +4180,54 @@ end)
 player:GetAttributeChangedSignal("InventorySnapshot"):Connect(refreshFromAttributes)
 player:GetAttributeChangedSignal("HotbarIndex"):Connect(refreshFromAttributes)
 refreshFromAttributes()
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX68">
+				<Properties>
+					<string name="Name">CampfireClient</string>
+					<ProtectedString name="Source"><![CDATA[-- CampfireClient (client, Phase 6): low-fuel warning only.
+-- Watches the campfire pit's replicated attributes (Lit/FuelSeconds/
+-- LowFuel set by CampfireService) and shows a warning label while the
+-- fire is lit but nearly out. All campfire logic stays server-side.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local gui = Instance.new("ScreenGui")
+gui.Name = "CampfireHUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local warning = Instance.new("TextLabel")
+warning.Name = "LowFuelWarning"
+warning.Parent = gui
+warning.AnchorPoint = Vector2.new(0.5, 0)
+warning.Position = UDim2.new(0.5, 0, 0, 68)
+warning.Size = UDim2.new(0, 520, 0, 30)
+warning.BackgroundTransparency = 1
+warning.Font = Enum.Font.GothamBold
+warning.TextSize = 18
+warning.TextColor3 = Color3.fromRGB(255, 120, 90)
+warning.Text = "The campfire is low on fuel!"
+warning.Visible = false
+
+local pit = nil
+
+RunService.RenderStepped:Connect(function()
+	if not pit then
+		local generated = workspace:FindFirstChild("GeneratedWorld")
+		local campsite = generated and generated:FindFirstChild("Campsite")
+		pit = campsite and campsite:FindFirstChild("CampfirePit") or nil
+	end
+	if pit then
+		warning.Visible = pit:GetAttribute("LowFuel") == true
+	else
+		warning.Visible = false
+	end
+end)
 ]]></ProtectedString>
 				</Properties>
 			</Item>

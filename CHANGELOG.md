@@ -1,5 +1,12 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 6: Resource gathering and campfire
+
+- `ResourceService`: converts the 40 nearest trees and 20 rocks to harvestable nodes and plants 12 berry bushes (seeded). Validated harvests (alive/distance ≤14/cooldown/capacity pre-check via prompt or HarvestNode remote) grant tree 2 wood+1 stick (3 hits → stump), rock 2 stone (2 hits → rubble), berry 2 (1 hit → picked clean); nodes deplete visually and respawn after 120/180/90 s.
+- `CampfireService`: campsite pit with stick-first fueling (stick 12 s / wood 45 s burn), auto-light, flame/light/particle visuals, 1 s burn tick, low-fuel state, atomic upgrades to level 6 (20 wood+10 stone → 100 wood+80 stone+30 stick; radii 30→110 studs). Level persists when the fire dies; protection doesn't. `IsProtected(pos)` query exported for enemy AI. `CampfireClient` shows the low-fuel warning.
+- Pure `CampfireMath` + `RunConfig.Resources/Campfire` + `tests/phase6_test.lua`; `InventoryService` gains CanFit/CountItem/RemoveItemById for other services.
+- Applied into the already-open Studio via MCP edits (KI-12: no app restart) and verified live: harvest yields + node damage, automated gather loop to exact resources, upgrade 1→2 with exact cost deduction, fuel/light/burn ticks, low-fuel warning visible. Node respawn timers and two-client races not yet observed live.
+
 ## 2026-12-16 — Phase 5: Interaction, items and inventory
 
 - Data-driven `ItemDefinitions` (wood/stone/stick/berry/raw_meat with stack limits, food and fuel values) and pure `InventoryMath` (stacking, all-or-nothing removal, capacity pre-checks, snapshot encode/decode) + `tests/phase5_test.lua`. `RunConfig.Inventory`: 5 hotbar + 8 backpack slots, 12-stud server pickup distance.

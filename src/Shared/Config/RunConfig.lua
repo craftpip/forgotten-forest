@@ -37,6 +37,9 @@ RunConfig.Remotes = {
 	DropItem = "DropItem", -- client -> server, (slotIndex, count)
 	UseItem = "UseItem", -- client -> server, (slotIndex)
 	SelectSlot = "SelectSlot", -- client -> server, (hotbarIndex)
+	HarvestNode = "HarvestNode", -- client -> server, (node Instance)
+	AddCampfireFuel = "AddCampfireFuel", -- client -> server, ()
+	UpgradeCampfire = "UpgradeCampfire", -- client -> server, ()
 	-- Minimum seconds between accepted MovementState updates per player.
 	-- State changes are rare (a few per second at most); anything faster
 	-- is spam. Server enforces it; see MovementStateService.
@@ -115,6 +118,46 @@ RunConfig.Inventory = {
 	BackpackSlots = 8,
 	TotalSlots = 13,
 	PickupMaxDistance = 12, -- studs, server-validated on every pickup
+}
+
+-- Resource gathering (MASTER_PLAN Phase 6). Node yields/health are
+-- per-harvest-hit; respawn timers restore depleted nodes.
+RunConfig.Resources = {
+	MaxDistance = 14, -- server-validated harvest range (studs)
+	TreeHealth = 3,
+	TreeWoodYield = 2,
+	TreeStickYield = 1,
+	TreeRespawnSeconds = 120,
+	RockHealth = 2,
+	RockStoneYield = 2,
+	RockRespawnSeconds = 180,
+	BerryHealth = 1,
+	BerryYield = 2,
+	BerryRespawnSeconds = 90,
+	MaxTreeNodes = 40,
+	MaxRockNodes = 20,
+	BerryBushCount = 12,
+	NodeSearchRadius = 200, -- only nodes this close to camp convert to harvestable
+	PlayerHarvestCooldownSeconds = 0.4,
+}
+
+-- Campfire (MASTER_PLAN Phase 6.3-6.5). Fuel is tracked in seconds of
+-- burn time; permanent level is separate from remaining fuel.
+RunConfig.Campfire = {
+	FuelPerWoodSeconds = 45,
+	FuelPerStickSeconds = 12,
+	BaseCapacitySeconds = 180,
+	CapacityPerLevelSeconds = 120,
+	LowFuelWarningSeconds = 30,
+	LevelRadii = { 30, 45, 60, 75, 90, 110 }, -- protection radius by level
+	UpgradeCosts = {
+		[2] = { { Id = "wood", Count = 20 }, { Id = "stone", Count = 10 } },
+		[3] = { { Id = "wood", Count = 35 }, { Id = "stone", Count = 20 }, { Id = "stick", Count = 10 } },
+		[4] = { { Id = "wood", Count = 50 }, { Id = "stone", Count = 35 } },
+		[5] = { { Id = "wood", Count = 70 }, { Id = "stone", Count = 50 }, { Id = "stick", Count = 20 } },
+		[6] = { { Id = "wood", Count = 100 }, { Id = "stone", Count = 80 }, { Id = "stick", Count = 30 } },
+	},
+	MaxDistance = 14, -- server-validated fuel/upgrade range (studs)
 }
 
 return RunConfig

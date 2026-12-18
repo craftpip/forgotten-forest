@@ -1,16 +1,22 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 5 complete)
+Last updated: 2026-12-16 (Phase 6 complete)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 5 — Interaction, items and inventory: COMPLETE.**
-Validated pickups, data-driven items, authoritative inventories (hotbar/backpack), eat/drop/select — verified live including distance-spoof rejection. Next: Phase 6 (resources + campfire). Per user request, Phases 1–4 were fully re-tested before Phase 5 verification (all passed; see Phase 5 test table).
+**Phase 6 — Resource gathering and campfire: COMPLETE.**
+Harvestable trees/rocks/berry bushes with depletion+respawn; campfire with fuel/levels/protection, warning UI. Next: Phase 7 (wildlife + combat). Survival loop basics now playable: gather → fuel → light/upgrade fire → eat berries.
 
 ## Completed phases
 
+- [x] **Phase 6 — Resource gathering and campfire**
+  - `ResourceService`: converts up to 40 nearest trees + 20 rocks to nodes and plants 12 berry bushes (seeded); validated harvests (distance ≤14, alive, cooldown, capacity pre-check) grant yields (tree: 2 wood+1 stick ×3 hits → stump; rock: 2 stone ×2; berry: 2 ×1), depletion visuals + timed respawn (120/180/90 s). Prompt + HarvestNode remote share one handler.
+  - `CampfireService`: owns the campsite pit — stick-first fueling (12 s stick / 45 s wood, capacity scales by level), auto-light on fuel, 1 s burn tick, flame/light/particles, upgrade prompt+remote with atomic inventory costs (levels 1–6, radii 30→110), `IsProtected` query for enemy AI, attributes (FuelSeconds/Level/Lit/ProtectionRadius/LowFuel). Level persists when fire dies; protection doesn't.
+  - `CampfireClient`: low-fuel warning label from pit attributes. Pure `CampfireMath` + config + `tests/phase6_test.lua`.
+  - Applied to the already-open Studio via MCP script edits (no restart/reload, per KI-12) and verified live; `src/` + built place file kept in sync.
+- [x] **Phase 5 — Interaction, items and inventory**
 - [x] **Phase 5 — Interaction, items and inventory**
   - Data-driven `ItemDefinitions` (wood/stone/stick/berry/raw_meat; food + fuel values ready for Phases 6/10) and pure `InventoryMath` (stacking, capacity pre-checks, atomic removal, snapshot encode/decode), headless-tested (`tests/phase5_test.lua`).
   - `InventoryService` (server): 13 slots (5 hotbar + 8 backpack), validated/rate-limited DropItem/UseItem/SelectSlot remotes, snapshot attribute publishing, `AddItemForPlayer` all-or-nothing API. Eating restores hunger via `SurvivalService.AddHunger`.
@@ -59,7 +65,7 @@ Validated pickups, data-driven items, authoritative inventories (hotbar/backpack
 
 ## Features in progress
 
-- None. Phase 5 complete; Phase 6 not started.
+- None. Phase 6 complete; Phase 7 not started.
 
 ## Pending features
 
@@ -67,7 +73,7 @@ All of Phases 1–22 in MASTER_PLAN.md. See IMPLEMENTATION_PLAN.md for the full 
 
 ## Blocked features
 
-- None blocking Phase 6. Open test debt: 100-seed harness (Phase 22), mobile perf measurement, real touch/gamepad hardware (KI-05), simultaneous 2-client pickup race (KI-11 — atomic claim is code-verified + single-client live, two-client race still unrun), starvation-to-zero soak.
+- None blocking Phase 7. Open test debt: 100-seed harness (Phase 22), mobile perf measurement, real touch/gamepad hardware (KI-05), simultaneous 2-client pickup/harvest race (KI-11), starvation-to-zero soak, node respawn visual cycle soak (120–180 s timers; restore path code-complete, not observed live).
 - Note: live multiplayer teleport/lobby testing (Phase 18) and any publishing require a separately authorized published experience — not a Phase 0/1 blocker.
 
 ## Test results (Phase 0)
@@ -166,10 +172,24 @@ See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source be
 | Phase 5 HUD | Screenshot: hotbar slots + overlap bug found & fixed (raised above touch cluster, applied live in open Studio via MCP edit, no restart); re-screenshot clean |
 | Console | Only bootstrap + WorldGen lines |
 
+### Phase 6 results (2026-12-16)
+
+| Test | Result |
+|---|---|
+| Headless (`phase6_test.lua` + all suites) | **ALL CHECKS PASSED** ×6 |
+| Console / conversion | Bootstrap + WorldGen + `ResourceService ready trees=40 rocks=20 berryBushes=12` + `CampfireService ready (unlit, level 1, radius 30)`; no errors |
+| Harvest (live, HarvestNode remote at a converted tree) | wood+2/stick+1 granted, tree `ResourceHealth` 3→2 |
+| Automated gather loop | 17 harvest rounds → exactly wood=24, stick=12, stone=12 (trees+rocks) |
+| Campfire upgrade (live) | Level 1→2, radius 30→45, costs deducted exactly (wood 24→4, stone 12→2, sticks untouched) |
+| Campfire fuel/light | Stick-first consumption (12→10 over two adds), Lit=true, FuelSeconds ~21 after two sticks, FlameOuter transparency 0, PointLight enabled |
+| Burn tick | Fuel 21→4 over the following interval while lit; LowFuel=true (<30 s) with client warning label Visible=true |
+| HUD screenshot | Hotbar reads Wood x4 / Stick x10 / Stone x2 matching snapshot; campsite scene clean |
+| Node respawn soak / valid upgrade_prompt path | **Not observed live** (120–180 s timers; prompt Triggered path exercised via identical remote handler) |
+
 ## Next recommended task
 
-**Phase 6 — Resource gathering and campfire** (awaiting go-ahead):
-1. ResourceService: reusable nodes (trees→wood/stick, rocks→stone, berry bushes) with health/yield/visual-state/respawn; harvesting through the Phase 5 validated interaction pattern (server distance/cooldown/ownership, tool requirements when tools exist). Reuse WorldGen trees/rocks as node anchors or add dedicated nodes near campsite/landmarks.
-2. CampfireService at the campsite pit (currently unlit): light with wood/stick fuel, burn/fuel capacity, extinguish/relight, upgrade levels 1–6 (radii 30→110, hunger of upgrades separate from remaining fuel), cooking hook (Phase 10), low-fuel warning. Fuel items already defined (wood FuelValue 4, stick 1).
-3. Protection rules server-side by distance to lit fire (supernatural hesitation comes with Phase 8's creature; wildlife/human rules with their phases).
-4. Carry-overs: KI-11 two-client pickup race, KI-05 hardware, starvation soak.
+**Phase 7 — Wildlife and combat** (awaiting go-ahead):
+1. AnimalService: passive rabbits/deer (flee/wander) + hostile wolves (chase/attack) built from parts (no external assets), server AI states with throttled PathfindingService repaths; campfire protection respected (wolves may enter camp per plan; supernatural hesitation is Phase 8).
+2. CombatService: melee first (club/axe via crafting-lite or starter tool item) with server-validated hits (range/cooldown/stamina/line-of-sight), dash evasion without i-frames; tools/weapons as inventory items + hotbar use path (extend InventoryService UseItem beyond food).
+3. Death flow: downed state + teammate revive + bleed-out, solo/team-wipe defeat, drop/retain rules — replacing the current plain respawn.
+4. Carry-overs: KI-11 two-client tests (revive is a natural fit), KI-05 hardware.
