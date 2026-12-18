@@ -33,6 +33,10 @@ RunConfig.Players = {
 RunConfig.Remotes = {
 	FolderName = "Remotes",
 	MovementState = "MovementState", -- client -> server, string state only
+	PickupItem = "PickupItem", -- client -> server, pickup Model instance
+	DropItem = "DropItem", -- client -> server, (slotIndex, count)
+	UseItem = "UseItem", -- client -> server, (slotIndex)
+	SelectSlot = "SelectSlot", -- client -> server, (hotbarIndex)
 	-- Minimum seconds between accepted MovementState updates per player.
 	-- State changes are rare (a few per second at most); anything faster
 	-- is spam. Server enforces it; see MovementStateService.
@@ -103,6 +107,14 @@ RunConfig.Survival = {
 	FallSafeSpeed = 40, -- studs/s downward; below this, no damage
 	FallDamagePerSpeed = 0.35,
 	FallMaxDamage = 60,
+}
+
+-- Inventory (MASTER_PLAN Phase 5): 5-slot hotbar + 8 backpack slots.
+RunConfig.Inventory = {
+	HotbarSlots = 5,
+	BackpackSlots = 8,
+	TotalSlots = 13,
+	PickupMaxDistance = 12, -- studs, server-validated on every pickup
 }
 
 return RunConfig

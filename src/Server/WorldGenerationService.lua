@@ -26,6 +26,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
 local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local WorldGen = require(Shared:WaitForChild("Utilities"):WaitForChild("WorldGen"))
+local InteractionService = require(script.Parent:WaitForChild("InteractionService"))
 
 local W = RunConfig.WorldGen
 local WorldGenerationService = {}
@@ -271,6 +272,12 @@ local function buildCampsite()
 	local pit = makeCamp(campsiteFolder, "CampfirePit", 7, 0, 7, 0)
 	pit:SetAttribute("Unlit", true)
 	makeSupplyCache(campsiteFolder, "StarterCrates", 11, 0, -4, math.rad(-30))
+	-- Starter pickups (Phase 5): food + basic resources by the campfire,
+	-- so the interaction/inventory loop is testable from minute one.
+	InteractionService.CreatePickup(campsiteFolder, "berry", 3, Vector3.new(4, 0, -5), 20)
+	InteractionService.CreatePickup(campsiteFolder, "berry", 2, Vector3.new(-3, 0, -8), 140)
+	InteractionService.CreatePickup(campsiteFolder, "wood", 2, Vector3.new(-6, 0, 9), 70)
+	InteractionService.CreatePickup(campsiteFolder, "stone", 1, Vector3.new(12, 0, 9), 0)
 end
 
 local function placeLandmarks()

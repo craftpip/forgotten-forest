@@ -8,8 +8,9 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 2. `lua5.4 tests/phase1_test.lua` → must end with `ALL CHECKS PASSED`, exit 0 (add one suite per phase for new pure modules).
 3. `lua5.4 tests/worldgen_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 4. `lua5.4 tests/phase4_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
-5. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
-6. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+5. `lua5.4 tests/phase5_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
+6. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+7. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
 
@@ -81,3 +82,7 @@ See the Phase 3 table in PROGRESS.md. Summary: `worldgen_test.lua` passes headle
 ## Phase 4 results (2026-12-16)
 
 See the Phase 4 table in PROGRESS.md. Summary: `phase4_test.lua` passes headless (DayCycle mapping/factors, hunger/stamina/fall math). Studio verified at DevCycleScale 0.02: all four phases cycled on the client (ClockTime swept 0.01→23.65, brightness floor 0.55 at night, sunset warning became visible); hunger drained at exactly the configured rate across multiple timed samples; server stamina drained while sprinting (100→68.9 sampled) and regenerated to 100 at rest; fall damage from repeated ~120-stud drops (100→51.3, then lethal → respawn); night fog colour sampled dark after the fog fix; HUD screenshot shows hunger bar matching the attribute. **Not verified:** starvation-to-zero in-engine (600 s drain; logic covered headless), exact damage-per-drop accounting (synthetic teleports + residual virtual-key movement muddied samples), stamina gating authority (client still predicts sprint gating — see KI-04).
+
+## Phase 5 results (2026-12-16) — incl. requested Phases 1–4 regression
+
+Per user request, Phases 1–4 were re-tested live before Phase 5 verification (details in PROGRESS.md Phase 5 table): Phase 1 spoof/rate-limit sequence via server-side recorder (`idle->walk->idle`); Phase 2 camera toggle both ways, crouch-suppresses-sprint, dash burst (44.0/JumpPower 0); Phase 3 ready/validation/Daytime; Phase 4 midnight clock wrap + exact hunger rate. All passed. Phase 5 live: far-spoof pickup rejected (snapshot empty, pickups intact), near pickup granted (`berry:3`), eat restored +25 hunger, drop spawned world pickup, invalid remotes rejected with snapshot unchanged, selection highlight works. **Not verified:** simultaneous two-client pickup race (KI-11).

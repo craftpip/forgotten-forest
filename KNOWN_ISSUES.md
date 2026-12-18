@@ -52,6 +52,12 @@ Severity: Critical (blocks play/progress) · Major (feature wrong/missing vs. pl
 - **Severity:** Minor (fixed in this copy)
 - **Detail:** Source `AGENTS.md` claimed the build "asserts the output parses as XML"; the code only checked for CDATA terminators. This copy adds an `ElementTree.fromstring` check before writing (output byte-identical, verified).
 
+## KI-12 — USER CONSTRAINT: never restart/kill the Roblox Studio app
+
+- **Severity:** Info (standing instruction, 2026-12-16, repeated twice)
+- **Detail:** The user does not want Studio restarted again and again: "I don't want you to restart the app again and again. Use the app what is already open… I have already given you the MCP" / "I don't want you to again restart it again, ever."
+- **Rule for all future sessions:** Do NOT kill/relaunch the Studio process (no `pkill`, no `setsid flatpak run` relaunch). Work through the already-open Studio instance via MCP (`list_roblox_studios` → drive that instance). When built files change, either (a) apply the same edit directly in the open Edit DataModel via MCP script tools and sync to `src/`, or (b) ask before reloading the place inside the app. The user has granted MCP access precisely for this.
+
 ## KI-11 — Phase 1 multi-client acceptance only partially verified
 
 - **Severity:** Minor (test coverage; Phase 2 to close)

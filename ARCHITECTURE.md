@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 2). Update this file whenever structure, networking or persistence changes.
+Last updated: 2026-12-16 (Phase 5). Update this file whenever structure, networking or persistence changes.
 
 ## 1. Current project structure
 
@@ -18,21 +18,26 @@ Last updated: 2026-12-16 (Phase 2). Update this file whenever structure, network
 ├── src/
 │   ├── MovementClient.client.lua      ← LocalScript → StarterPlayerScripts (Phase 0 verbatim + Phase 1/2 adapters)
 │   ├── TimeClient.client.lua          ← LocalScript → StarterPlayerScripts (Phase 4 day/night renderer)
+│   ├── InventoryClient.client.lua     ← LocalScript → StarterPlayerScripts (Phase 5 hotbar/backpack)
 │   ├── Server/
 │   │   ├── ServerBootstrap.server.lua ← Script → ServerScriptService (entry point)
 │   │   ├── GameRunService.lua         ← ModuleScript → Services (run state machine publisher)
 │   │   ├── MovementStateService.lua   ← ModuleScript → Services (validated movement-state remote)
 │   │   ├── WorldGenerationService.lua ← ModuleScript → Services (Phase 3 seeded world; replaces retired MapSetup)
 │   │   ├── TimeService.lua            ← ModuleScript → Services (Phase 4 authoritative phase timing)
-│   │   └── SurvivalService.lua        ← ModuleScript → Services (Phase 4 hunger/stamina/starvation/fall)
+│   │   ├── SurvivalService.lua        ← ModuleScript → Services (Phase 4 hunger/stamina/starvation/fall)
+│   │   ├── InventoryService.lua       ← ModuleScript → Services (Phase 5 authoritative inventories)
+│   │   └── InteractionService.lua     ← ModuleScript → Services (Phase 5 validated pickups)
 │   └── Shared/
 │       ├── Config/RunConfig.lua       ← ModuleScript (BALANCING.md mirror; single source for numbers)
-│       └── Utilities/Validate.lua, RunStateMachine.lua, WorldGen.lua, DayCycle.lua, SurvivalMath.lua  ← pure modules (headless-tested)
+│       ├── Config/ItemDefinitions.lua ← ModuleScript (Phase 5 item catalogue)
+│       └── Utilities/Validate.lua, RunStateMachine.lua, WorldGen.lua, DayCycle.lua, SurvivalMath.lua, InventoryMath.lua  ← pure modules (headless-tested)
 └── tests/
     ├── logic_test.lua                 ← headless mock test of MovementClient (dash design)
     ├── phase1_test.lua                ← headless tests for RunConfig/Validate/RunStateMachine
     ├── worldgen_test.lua              ← headless tests for WorldGen chunk seeds/blend/spacing
-    └── phase4_test.lua                ← headless tests for DayCycle/SurvivalMath
+    ├── phase4_test.lua                ← headless tests for DayCycle/SurvivalMath
+    └── phase5_test.lua                ← headless tests for ItemDefinitions/InventoryMath
 ```
 
 Workflow (unchanged from source project): `src/` is the source of truth → `python3 build.py` embeds the Lua files into `ForgottenForest.rbxlx` XML → open in Roblox Studio (Vinegar Flatpak on this Linux machine) → F5 Play. Headless checks first: all three `tests/*_test.lua` suites must print `ALL CHECKS PASSED`.
@@ -71,6 +76,7 @@ Determinism (verified in Studio): same seed (424242) twice → identical landmar
 
 ### Time & survival (Phase 4)
 
+- Inventory/interaction (Phase 5): `InventoryService` owns per-player 13-slot inventories + Drop/Use/Select remotes (validated/rate-limited, snapshot attribute published); `InteractionService` handles pickup models/prompts with atomic server-side claim (distance ≤12, capacity pre-check). `InventoryClient` renders hotbar/backpack from attributes (1–5/F/G/Tab).
 - `TimeService` (server): on every `GameRun` state change (and `DevCycleScale` change) publishes `PhaseStartServerTime`/`PhaseEndServerTime`/`PhaseDurationSeconds`/`SunsetWarning` on the GameRun folder using `workspace:GetServerTimeNow()`. `TimeClient` (each client) computes progress locally, maps phase+progress through pure `DayCycle` to ClockTime/daylight/sunset factors, and applies Lighting/Brightness/Ambient/Fog/Atmosphere locally — consistent cycle for all players with zero per-frame replication. Sunset warnings show during Sunset and the last 20 s of Daytime.
 - `SurvivalService` (server): per-player authoritative hunger/stamina tables (10 Hz tick + Heartbeat fall sampling), published as Player attributes (`Hunger`, `Stamina`, `Exhausted`, `Starving`, `Health`). Hunger drains 100/600 s → starvation damage; stamina mirrors movement states (sprint drain, dash-entry cost, regen, exhaustion) at the client's rates; fall damage from peak downward speed (safe ≤40 studs/s). Health itself is the engine Humanoid (server `TakeDamage`). Sprint/dash *gating* remains client-predicted (KI-04).
 
@@ -147,7 +153,7 @@ Because `build.py` currently embeds exactly two files, Phase 1 must extend it (o
    **Decision:** keep polling + generic default camera/bindings for Phase 2; revisit Input Action System once gameplay systems are stable; CCL/Server Authority only as explicit future projects. Revisit triggers: gamepad/touch UX pain, or movement-exploit pressure.
 2. **Client-local stamina/speeds.** Survival stats must become server-authoritative (plan Phase 4). Migration path: server mirrors/validates movement state and owns hunger/stamina budgets; anti-cheat tolerance must account for legitimate sprint (34) and dash (45 peak) speeds (plan §21).
 3. **World generation (done Phase 3, perf still open).** Seeded stream-based generator replaced `MapSetup`; world is 1024×1024 with STEP=8 terrain columns. Generation completes in <30 s in Studio with yields, but **no mobile perf measurement has been made yet** — vegetation part counts (~1,100 instances) and terrain step size are the first things to profile before expanding content or streaming tuning. Edit-mode still shows only spawn box + underlay until Play (runtime generation by design); `DevSettings.WorldSeedOverride` (ReplicatedStorage folder created by build.py; set the attribute in Edit) enables deterministic test worlds.
-4. **Environment.** Studio runs via Vinegar Flatpak (Wine); the project must stay under `~/Documents` for sandbox filesystem access. Player client is Sober. Never use plain `pkill -f RobloxStudioBeta` (matches own shell); launch detached with `setsid -f`. See `reference/sprint-slide-AGENTS.md` for the full notes.
+4. **Environment.** Studio runs via Vinegar Flatpak (Wine); the project must stay under `~/Documents` for sandbox filesystem access. Player client is Sober. **USER CONSTRAINT (KI-12): never restart/kill the Studio app** — the user has granted MCP access to the already-open instance; drive that (`list_roblox_studios`), apply script changes in the open Edit DataModel via MCP and sync them to `src/`, instead of kill/relaunch cycles. (This supersedes the old launch/kill notes below from the source project.) See `reference/sprint-slide-AGENTS.md` for the remaining environment notes.
 
 ## 6. Balancing source
 

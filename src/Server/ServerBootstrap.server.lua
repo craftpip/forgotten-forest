@@ -17,12 +17,22 @@ if not remotes then
 	remotes.Parent = ReplicatedStorage
 end
 
-local movementRemote = remotes:FindFirstChild(RunConfig.Remotes.MovementState)
-if not movementRemote then
-	movementRemote = Instance.new("RemoteEvent")
-	movementRemote.Name = RunConfig.Remotes.MovementState
-	movementRemote.Parent = remotes
+local function ensureRemote(name)
+	local existing = remotes:FindFirstChild(name)
+	if existing then
+		return existing
+	end
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = name
+	remote.Parent = remotes
+	return remote
 end
+
+local movementRemote = ensureRemote(RunConfig.Remotes.MovementState)
+local pickupRemote = ensureRemote(RunConfig.Remotes.PickupItem)
+local dropRemote = ensureRemote(RunConfig.Remotes.DropItem)
+local useRemote = ensureRemote(RunConfig.Remotes.UseItem)
+local selectRemote = ensureRemote(RunConfig.Remotes.SelectSlot)
 
 local Services = ServerScriptService:WaitForChild("Services")
 local MovementStateService = require(Services:WaitForChild("MovementStateService"))
@@ -30,11 +40,19 @@ local WorldGenerationService = require(Services:WaitForChild("WorldGenerationSer
 local GameRunService = require(Services:WaitForChild("GameRunService"))
 local TimeService = require(Services:WaitForChild("TimeService"))
 local SurvivalService = require(Services:WaitForChild("SurvivalService"))
+local InventoryService = require(Services:WaitForChild("InventoryService"))
+local InteractionService = require(Services:WaitForChild("InteractionService"))
 
 MovementStateService.Init(movementRemote)
+InventoryService.Init({
+	dropItem = dropRemote,
+	useItem = useRemote,
+	selectSlot = selectRemote,
+})
+InteractionService.Init(InventoryService, pickupRemote)
 WorldGenerationService.Start()
 GameRunService.Start()
 TimeService.Init(GameRunService.GetFolder())
 SurvivalService.Init()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, WorldGenerationService, GameRunService, TimeService, SurvivalService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService)")

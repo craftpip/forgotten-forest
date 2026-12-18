@@ -49,6 +49,11 @@ world_gen_service_src = read_src("Server/WorldGenerationService.lua")
 time_service_src = read_src("Server/TimeService.lua")
 survival_service_src = read_src("Server/SurvivalService.lua")
 time_client_src = read_src("TimeClient.client.lua")
+item_defs_src = read_src("Shared/Config/ItemDefinitions.lua")
+inventory_math_src = read_src("Shared/Utilities/InventoryMath.lua")
+inventory_service_src = read_src("Server/InventoryService.lua")
+interaction_service_src = read_src("Server/InteractionService.lua")
+inventory_client_src = read_src("InventoryClient.client.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -116,7 +121,8 @@ workspace_children = (
 shared_children = folder_item(
     "RBX21",
     "Config",
-    script_item("RBX22", "ModuleScript", "RunConfig", run_config_src),
+    script_item("RBX22", "ModuleScript", "RunConfig", run_config_src)
+    + script_item("RBX53", "ModuleScript", "ItemDefinitions", item_defs_src),
 ) + folder_item(
     "RBX23",
     "Utilities",
@@ -124,12 +130,21 @@ shared_children = folder_item(
     + script_item("RBX25", "ModuleScript", "RunStateMachine", run_state_machine_src)
     + script_item("RBX28", "ModuleScript", "WorldGen", worldgen_util_src)
     + script_item("RBX36", "ModuleScript", "DayCycle", day_cycle_src)
-    + script_item("RBX37", "ModuleScript", "SurvivalMath", survival_math_src),
+    + script_item("RBX37", "ModuleScript", "SurvivalMath", survival_math_src)
+    + script_item("RBX54", "ModuleScript", "InventoryMath", inventory_math_src),
 )
 
 replicated_storage_children = (
     folder_item("RBX20", "Shared", shared_children)
-    + folder_item("RBX26", "Remotes", plain_item("RBX27", "RemoteEvent", "MovementState"))
+    + folder_item(
+        "RBX26",
+        "Remotes",
+        plain_item("RBX27", "RemoteEvent", "MovementState")
+        + plain_item("RBX57", "RemoteEvent", "PickupItem")
+        + plain_item("RBX58", "RemoteEvent", "DropItem")
+        + plain_item("RBX59", "RemoteEvent", "UseItem")
+        + plain_item("RBX60", "RemoteEvent", "SelectSlot"),
+    )
     + folder_item("RBX29", "DevSettings", "")
 )
 
@@ -140,7 +155,9 @@ server_script_children = folder_item(
     + script_item("RBX33", "ModuleScript", "MovementStateService", movement_state_src)
     + script_item("RBX35", "ModuleScript", "WorldGenerationService", world_gen_service_src)
     + script_item("RBX38", "ModuleScript", "TimeService", time_service_src)
-    + script_item("RBX39", "ModuleScript", "SurvivalService", survival_service_src),
+    + script_item("RBX39", "ModuleScript", "SurvivalService", survival_service_src)
+    + script_item("RBX55", "ModuleScript", "InteractionService", interaction_service_src)
+    + script_item("RBX56", "ModuleScript", "InventoryService", inventory_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
@@ -184,6 +201,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">TimeClient</string>
 					<ProtectedString name="Source"><![CDATA[{time_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX61">
+				<Properties>
+					<string name="Name">InventoryClient</string>
+					<ProtectedString name="Source"><![CDATA[{inventory_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>

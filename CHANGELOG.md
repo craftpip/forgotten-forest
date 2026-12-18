@@ -1,5 +1,14 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 5: Interaction, items and inventory
+
+- Data-driven `ItemDefinitions` (wood/stone/stick/berry/raw_meat with stack limits, food and fuel values) and pure `InventoryMath` (stacking, all-or-nothing removal, capacity pre-checks, snapshot encode/decode) + `tests/phase5_test.lua`. `RunConfig.Inventory`: 5 hotbar + 8 backpack slots, 12-stud server pickup distance.
+- `InventoryService` (server): authoritative 13-slot inventories; validated/rate-limited DropItem/UseItem/SelectSlot remotes; snapshot + hotbar attributes; `AddItemForPlayer` all-or-nothing API. Eating restores hunger via new `SurvivalService.AddHunger`.
+- `InteractionService` (server): pickup models with ProximityPrompts; atomic validated pickup (rate limit → item/claim checks → alive → server distance → capacity pre-check → claim → grant → destroy). Starter pickups at the campsite (berries, wood, stone) placed by WorldGenerationService; drops spawn into `Workspace/DroppedItems`.
+- `InventoryClient`: hotbar from snapshot attribute, Tab backpack panel, 1–5 select / F use / G drop. Hotbar raised above the touch-button cluster (overlap found by screenshot, fixed in file + live Studio edit).
+- User-requested regression first: Phases 1–4 re-verified live (spoof/rate-limit sequence, camera/crouch/dash, world validation, clock sweep + exact hunger rate) before Phase 5 checks. Studio verified far-spoof pickup rejection, near pickup, eat (+25 hunger), drop, invalid-remote rejection, selection highlight. Simultaneous two-client pickup race still unrun (KI-11) — atomicity is by synchronous claim + capacity pre-check in code.
+- **Studio workflow constraint (user): never restart/kill the Studio app** — use the open instance via MCP; apply script edits in the open DataModel and sync to `src/` (KI-12).
+
 ## 2026-12-16 — Phase 4: Day/night cycle and survival mechanics
 
 - **TimeService (server)** publishes authoritative phase timing on the GameRun folder (`PhaseStart/EndServerTime`, `PhaseDurationSeconds`, `SunsetWarning`), honouring live `DevCycleScale`. **TimeClient (client)** computes phase progress from `workspace:GetServerTimeNow()` via the pure `DayCycle` module and drives ClockTime/Brightness/Ambient/Fog/Atmosphere locally, plus a sunset warning label. Fixed daytime lighting removed from WorldGenerationService (objects only); night fog colour/density tuned after first capture (dark fog, no white horizon band).

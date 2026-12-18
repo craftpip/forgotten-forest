@@ -43,10 +43,11 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] TimeService: 180/15/90/15 (BALANCING.md via RunConfig), server-published phase timing on the synchronized clock; TimeClient computes progress locally and drives ClockTime/lighting/atmosphere/fog per client; sunset + pre-sunset warnings; dev short cycles via `DevCycleScale` (live-rescaled phase ends). Environmental *audio* cues belong to Phase 20.
 - [x] Server-authoritative hunger + stamina (+ exhaustion) in SurvivalService with Player attributes; starvation damage and fall damage (peak-speed sampling); HUD hunger bar + stamina bar read server attributes. Health itself remains the engine Humanoid (server-damaged). Caveat: sprint/dash gating still client-predicted at identical rates (server mirror is authoritative record; gating migration later — KI-04).
 
-## Phase 5 — Interaction, items, inventory
+## Phase 5 — Interaction, items, inventory (DONE 2026-12-16)
 
-- [ ] InteractionService + ProximityPrompt/prompt validation server-side (pickup, harvest, doors, containers, fire fuel, stations, NPC, rescue, revive)
-- [ ] InventoryService: 5-slot hotbar, 8-slot backpack (upgradable), stacking, swap/drop/equip/eat, shared storage, quest items; stable item IDs, data-driven ItemDefinitions; no duplication/overflow
+- [x] InteractionService + ProximityPrompt validation server-side for **pickups** (distance/claim/capacity/alive/rate checks; atomic claim). Harvest/doors/containers/stations/NPC/rescue/revive plug into the same pattern in their phases
+- [x] InventoryService: 5-slot hotbar + 8-slot backpack, stacking, drop/eat/select, data-driven ItemDefinitions with stable IDs, all-or-nothing grants (no duplication/overflow by construction + live far-spoof rejection). Backpack *upgrades*, swap-drag UI, shared storage, equipping tools: later phases (UI polish Phase 20)
+- [~] Acceptance (partial): single-client live pickup/eat/drop verified; simultaneous two-player pickup race still to run (KI-11)
 
 ## Phase 6 — Resources + campfire
 

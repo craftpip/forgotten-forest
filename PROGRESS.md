@@ -1,16 +1,23 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 4 complete)
+Last updated: 2026-12-16 (Phase 5 complete)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 4 — Day/night cycle and survival mechanics: COMPLETE.**
-Synced day/night lighting + sunset warnings; server-authoritative hunger/stamina/starvation/fall damage published as attributes. Next: Phase 5 (interaction/inventory). The survival *loop* (eat/gather/campfire) lands in Phases 5–6.
+**Phase 5 — Interaction, items and inventory: COMPLETE.**
+Validated pickups, data-driven items, authoritative inventories (hotbar/backpack), eat/drop/select — verified live including distance-spoof rejection. Next: Phase 6 (resources + campfire). Per user request, Phases 1–4 were fully re-tested before Phase 5 verification (all passed; see Phase 5 test table).
 
 ## Completed phases
 
+- [x] **Phase 5 — Interaction, items and inventory**
+  - Data-driven `ItemDefinitions` (wood/stone/stick/berry/raw_meat; food + fuel values ready for Phases 6/10) and pure `InventoryMath` (stacking, capacity pre-checks, atomic removal, snapshot encode/decode), headless-tested (`tests/phase5_test.lua`).
+  - `InventoryService` (server): 13 slots (5 hotbar + 8 backpack), validated/rate-limited DropItem/UseItem/SelectSlot remotes, snapshot attribute publishing, `AddItemForPlayer` all-or-nothing API. Eating restores hunger via `SurvivalService.AddHunger`.
+  - `InteractionService` (server): pickup models + ProximityPrompts, atomic claim (flag → capacity pre-check → grant → destroy), server distance validation (≤12 studs) — forged/far pickups rejected. Starter pickups at the campsite (berries ×2 spots, wood, stone) via WorldGenerationService.
+  - `InventoryClient`: hotbar UI from snapshot attribute, Tab backpack panel, 1–5 select, F use/eat, G drop. (Hotbar raised above touch cluster after overlap found in screenshot; fixed in file + live Studio edit.)
+  - **User environmental constraint (recorded as KI-12): never restart/kill the Studio app** — work through the already-open instance via MCP; edit scripts in the open DataModel and sync to `src/` instead of relaunch/rebuild cycles.
+- [x] **Phase 4 — Day/night cycle and survival mechanics**
 - [x] **Phase 4 — Day/night cycle and survival mechanics**
   - `TimeService` (server) publishes authoritative phase timing (`PhaseStart/EndServerTime`, `PhaseDurationSeconds`, `SunsetWarning`) on the GameRun folder, honouring live `DevCycleScale`. `TimeClient` (client) computes progress from `GetServerTimeNow()`, maps via pure `DayCycle`, and drives Lighting/Atmosphere/Fog locally + sunset warning label. Fixed ClockTime 13.5 removed from WorldGenerationService.
   - `SurvivalService` (server): per-player hunger (drains 100/600 s), stamina mirror from movement states (sprint drain, dash-entry cost, regen, exhaustion), starvation damage, fall damage (Heartbeat peak-speed sampling, safe ≤40 studs/s, cap 60), all published as Player attributes (`Hunger`, `Stamina`, `Exhausted`, `Starving`, `Health`). Pure `SurvivalMath`/`DayCycle` + `RunConfig.Survival`, headless-tested (`tests/phase4_test.lua`).
@@ -52,7 +59,7 @@ Synced day/night lighting + sunset warnings; server-authoritative hunger/stamina
 
 ## Features in progress
 
-- None. Phase 4 complete; Phase 5 not started.
+- None. Phase 5 complete; Phase 6 not started.
 
 ## Pending features
 
@@ -60,7 +67,7 @@ All of Phases 1–22 in MASTER_PLAN.md. See IMPLEMENTATION_PLAN.md for the full 
 
 ## Blocked features
 
-- None blocking Phase 5. Open test debt: 100-seed harness (Phase 22), mobile perf measurement, real touch/gamepad hardware (KI-05), 2-client session (KI-11), starvation-to-zero in-engine soak (600 s at real scale; logic headless-verified).
+- None blocking Phase 6. Open test debt: 100-seed harness (Phase 22), mobile perf measurement, real touch/gamepad hardware (KI-05), simultaneous 2-client pickup race (KI-11 — atomic claim is code-verified + single-client live, two-client race still unrun), starvation-to-zero soak.
 - Note: live multiplayer teleport/lobby testing (Phase 18) and any publishing require a separately authorized published experience — not a Phase 0/1 blocker.
 
 ## Test results (Phase 0)
@@ -142,10 +149,27 @@ Distinguish clearly: headless = static/logic verification against a mocked Roblo
 
 See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source behaviour for "sprint-crouch"/"sprint-dash" (KI-01/KI-02); stamina and speeds are client-local only (KI-04); no first-person toggle code yet (KI-03); climb-tower prototype content needs a Phase 3 keep/remove decision (KI-07).
 
+### Phase 5 results (2026-12-16) — incl. user-requested Phases 1–4 regression first
+
+| Test | Result |
+|---|---|
+| Headless all suites (logic/phase1/worldgen/phase4/phase5) | **ALL CHECKS PASSED** ×5 |
+| Phase 1 regression (Studio) | Bootstrap clean; invalid MovementState fires (`flying`/number/table/bool) dropped; server recorder: `idle->walk->idle` (crouch rate-limited) |
+| Phase 2 regression (Studio) | Camera Classic→LockFirstPerson→Classic; crouch+shift = 8/1.168/`crouch`0.25; dash sampler max=44.0 JumpPower0 sawDash |
+| Phase 3 regression (Studio) | `Ready=true seed=499226745 gen=1 valid=true pois=5`; Daytime reached |
+| Phase 4 regression (Studio) | Clock 22.707→0.692 across midnight interval; hunger −2.989 over the interval = exact configured rate |
+| Phase 5 far-spoof pickup | Fired PickupItem from ~280 studs away: rejected, snapshot empty, both berry pickups intact |
+| Phase 5 near pickup | Fired at campsite berry: `berry:3` slot 1, world pickup destroyed (1 left) |
+| Phase 5 eat | UseItem slot1: berry 3→2, hunger +25 net of drain (45.51→67.20 across samples) |
+| Phase 5 drop | berry 2→1, `DroppedItems/Pickup_berry` count=1 spawned |
+| Phase 5 invalids + select | Use(99)/Use("x")/Drop(999)/Pickup(12345)/Pickup(non-pickup)/Select(99) all rejected, snapshot unchanged; SelectSlot(3) → HotbarIndex=3, slot highlighted |
+| Phase 5 HUD | Screenshot: hotbar slots + overlap bug found & fixed (raised above touch cluster, applied live in open Studio via MCP edit, no restart); re-screenshot clean |
+| Console | Only bootstrap + WorldGen lines |
+
 ## Next recommended task
 
-**Phase 5 — Interaction, items and inventory** (awaiting go-ahead):
-1. InteractionService: unified validated interactions (pickup, harvest, doors, containers, campfire fuel, stations, NPC, rescue, revive) via ProximityPrompt with server distance/state checks — no `Touched` trust.
-2. ItemDefinitions (data-driven, stable IDs) + InventoryService: 5-slot hotbar, 8-slot backpack, stacking, swap/drop/equip/eat, shared storage, quest items, atomic no-duplication under simultaneous pickup (the plan's acceptance test).
-3. Place starter items/nodes to interact with (berries/wood pickups at campsite) so Phase 6 gathering has targets; hunger becomes restorable (berries) once food consumption exists.
-4. Carry-overs: KI-11 two-client session (Phase 5's simultaneous-pickup test is the natural place to finally run it), KI-05 hardware test.
+**Phase 6 — Resource gathering and campfire** (awaiting go-ahead):
+1. ResourceService: reusable nodes (trees→wood/stick, rocks→stone, berry bushes) with health/yield/visual-state/respawn; harvesting through the Phase 5 validated interaction pattern (server distance/cooldown/ownership, tool requirements when tools exist). Reuse WorldGen trees/rocks as node anchors or add dedicated nodes near campsite/landmarks.
+2. CampfireService at the campsite pit (currently unlit): light with wood/stick fuel, burn/fuel capacity, extinguish/relight, upgrade levels 1–6 (radii 30→110, hunger of upgrades separate from remaining fuel), cooking hook (Phase 10), low-fuel warning. Fuel items already defined (wood FuelValue 4, stick 1).
+3. Protection rules server-side by distance to lit fire (supernatural hesitation comes with Phase 8's creature; wildlife/human rules with their phases).
+4. Carry-overs: KI-11 two-client pickup race, KI-05 hardware, starvation soak.

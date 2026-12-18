@@ -15,6 +15,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local SurvivalMath = require(Shared:WaitForChild("Utilities"):WaitForChild("SurvivalMath"))
 local MovementStateService = require(script.Parent:WaitForChild("MovementStateService"))
 
@@ -125,6 +126,20 @@ end
 -- are the replicated view; these return the authoritative tables.
 function SurvivalService.Get(player)
 	return stats[player]
+end
+
+-- Restores hunger (food consumption, Phase 5). Returns new hunger, or
+-- nil when the player has no survival state. Server-side only: clients
+-- request eating via InventoryService, never set hunger directly.
+function SurvivalService.AddHunger(player, amount)
+	local st = stats[player]
+	local validated = Validate.number(amount, 0, 1000)
+	if not st or not validated then
+		return nil
+	end
+	st.hunger = SurvivalMath.clamp(st.hunger + validated, 0, S.MaxHunger)
+	publish(player, st)
+	return st.hunger
 end
 
 return SurvivalService

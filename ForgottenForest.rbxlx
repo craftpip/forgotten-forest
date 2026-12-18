@@ -77,6 +77,10 @@ RunConfig.Players = {
 RunConfig.Remotes = {
 	FolderName = "Remotes",
 	MovementState = "MovementState", -- client -> server, string state only
+	PickupItem = "PickupItem", -- client -> server, pickup Model instance
+	DropItem = "DropItem", -- client -> server, (slotIndex, count)
+	UseItem = "UseItem", -- client -> server, (slotIndex)
+	SelectSlot = "SelectSlot", -- client -> server, (hotbarIndex)
 	-- Minimum seconds between accepted MovementState updates per player.
 	-- State changes are rare (a few per second at most); anything faster
 	-- is spam. Server enforces it; see MovementStateService.
@@ -149,7 +153,77 @@ RunConfig.Survival = {
 	FallMaxDamage = 60,
 }
 
+-- Inventory (MASTER_PLAN Phase 5): 5-slot hotbar + 8 backpack slots.
+RunConfig.Inventory = {
+	HotbarSlots = 5,
+	BackpackSlots = 8,
+	TotalSlots = 13,
+	PickupMaxDistance = 12, -- studs, server-validated on every pickup
+}
+
 return RunConfig
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX53">
+				<Properties>
+					<string name="Name">ItemDefinitions</string>
+					<ProtectedString name="Source"><![CDATA[-- ItemDefinitions: data-driven item catalogue (MASTER_PLAN Phase 5).
+-- Stable string IDs are the save/network identity of an item — never
+-- rename an Id once shipped. Pure data (RGB arrays, no Color3) so the
+-- same module loads in headless lua5.4 tests and in Roblox.
+-- Fields: Name, Category, StackLimit, FoodValue (hunger restored),
+-- FuelValue (campfire fuel, Phase 6), Rgb (world pickup tint).
+
+local ItemDefinitions = {
+	wood = {
+		Id = "wood",
+		Name = "Wood",
+		Category = "Resource",
+		StackLimit = 99,
+		FoodValue = 0,
+		FuelValue = 4,
+		Rgb = { 140, 100, 60 },
+	},
+	stone = {
+		Id = "stone",
+		Name = "Stone",
+		Category = "Resource",
+		StackLimit = 99,
+		FoodValue = 0,
+		FuelValue = 0,
+		Rgb = { 120, 122, 130 },
+	},
+	stick = {
+		Id = "stick",
+		Name = "Stick",
+		Category = "Resource",
+		StackLimit = 99,
+		FoodValue = 0,
+		FuelValue = 1,
+		Rgb = { 110, 84, 48 },
+	},
+	berry = {
+		Id = "berry",
+		Name = "Berries",
+		Category = "Food",
+		StackLimit = 20,
+		FoodValue = 25,
+		FuelValue = 0,
+		Rgb = { 90, 170, 80 },
+	},
+	raw_meat = {
+		Id = "raw_meat",
+		Name = "Raw Meat",
+		Category = "Food",
+		StackLimit = 10,
+		FoodValue = 12,
+		FuelValue = 0,
+		Rgb = { 175, 85, 75 },
+	},
+}
+
+return ItemDefinitions
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -531,6 +605,187 @@ return SurvivalMath
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX54">
+				<Properties>
+					<string name="Name">InventoryMath</string>
+					<ProtectedString name="Source"><![CDATA[-- InventoryMath: pure inventory operations (MASTER_PLAN Phase 5).
+-- No Roblox APIs. Inventory = { Capacity, HotbarSize, Slots } where
+-- Slots[i] is false (empty) or { Id=string, Count=int }.
+-- Slots 1..HotbarSize are the hotbar; the rest is backpack.
+-- Snapshot encoding ("wood:3,-,berry:2,...") is the replicated wire
+-- format published as a Player attribute by InventoryService.
+
+local InventoryMath = {}
+
+local function isPositiveInt(value)
+	return type(value) == "number"
+		and value == value
+		and value > 0
+		and value < 1e9
+		and math.floor(value) == value
+end
+
+function InventoryMath.newInventory(capacity, hotbarSize)
+	local slots = {}
+	for i = 1, capacity do
+		slots[i] = false
+	end
+	return { Capacity = capacity, HotbarSize = hotbarSize, Slots = slots }
+end
+
+function InventoryMath.countItem(inv, itemId)
+	local total = 0
+	for _, slot in ipairs(inv.Slots) do
+		if slot and slot.Id == itemId then
+			total = total + slot.Count
+		end
+	end
+	return total
+end
+
+function InventoryMath.hasItem(inv, itemId, count)
+	return InventoryMath.countItem(inv, itemId) >= count
+end
+
+-- How many of `count` would fit right now (existing stacks first).
+function InventoryMath.spaceFor(inv, defs, itemId, count)
+	local def = defs[itemId]
+	if not def or not isPositiveInt(count) then
+		return 0
+	end
+	local space = 0
+	for _, slot in ipairs(inv.Slots) do
+		if slot == false then
+			space = space + def.StackLimit
+		elseif slot.Id == itemId then
+			space = space + def.StackLimit - slot.Count
+		end
+	end
+	if space > count then
+		return count
+	end
+	return space
+end
+
+function InventoryMath.canFit(inv, defs, itemId, count)
+	return InventoryMath.spaceFor(inv, defs, itemId, count) >= count
+end
+
+-- Adds up to `count`; returns the amount actually added. Callers who
+-- need all-or-nothing check canFit() first (handlers do).
+function InventoryMath.addItem(inv, defs, itemId, count)
+	local def = defs[itemId]
+	if not def or not isPositiveInt(count) then
+		return 0
+	end
+	local remaining = count
+	for _, slot in ipairs(inv.Slots) do
+		if remaining <= 0 then
+			break
+		end
+		if slot and slot.Id == itemId and slot.Count < def.StackLimit then
+			local take = math.min(def.StackLimit - slot.Count, remaining)
+			slot.Count = slot.Count + take
+			remaining = remaining - take
+		end
+	end
+	for i, slot in ipairs(inv.Slots) do
+		if remaining <= 0 then
+			break
+		end
+		if not slot then
+			local take = math.min(def.StackLimit, remaining)
+			inv.Slots[i] = { Id = itemId, Count = take }
+			remaining = remaining - take
+		end
+	end
+	return count - remaining
+end
+
+-- Removes `count` from one slot. All-or-nothing: false + no change
+-- when the slot lacks the items.
+function InventoryMath.removeFromSlot(inv, slotIndex, count)
+	if type(slotIndex) ~= "number" or math.floor(slotIndex) ~= slotIndex then
+		return false
+	end
+	if slotIndex < 1 or slotIndex > inv.Capacity or not isPositiveInt(count) then
+		return false
+	end
+	local slot = inv.Slots[slotIndex]
+	if not slot or slot.Count < count then
+		return false
+	end
+	slot.Count = slot.Count - count
+	if slot.Count <= 0 then
+		inv.Slots[slotIndex] = false
+	end
+	return true
+end
+
+-- Removes up to `count` spread across stacks; returns amounts removed.
+function InventoryMath.removeItem(inv, itemId, count)
+	if not isPositiveInt(count) then
+		return 0
+	end
+	local remaining = count
+	for i, slot in ipairs(inv.Slots) do
+		if remaining <= 0 then
+			break
+		end
+		if slot and slot.Id == itemId then
+			local take = math.min(slot.Count, remaining)
+			slot.Count = slot.Count - take
+			remaining = remaining - take
+			if slot.Count <= 0 then
+				inv.Slots[i] = false
+			end
+		end
+	end
+	return count - remaining
+end
+
+function InventoryMath.encodeSnapshot(inv)
+	local parts = {}
+	for i = 1, inv.Capacity do
+		local slot = inv.Slots[i]
+		if slot then
+			table.insert(parts, slot.Id .. ":" .. tostring(slot.Count))
+		else
+			table.insert(parts, "-")
+		end
+	end
+	return table.concat(parts, ",")
+end
+
+-- Decode into a fresh slot array of the given capacity. Malformed
+-- entries become empty slots (never trust the wire format).
+function InventoryMath.decodeSnapshot(text, capacity)
+	local slots = {}
+	for i = 1, capacity do
+		slots[i] = false
+	end
+	if type(text) ~= "string" then
+		return slots
+	end
+	local index = 0
+	for entry in string.gmatch(text, "[^,]+") do
+		index = index + 1
+		if index > capacity then
+			break
+		end
+		local id, countText = string.match(entry, "^([%w_]+):(%d+)$")
+		local count = tonumber(countText or "")
+		if id and count and count > 0 and count < 100000 then
+			slots[index] = { Id = id, Count = count }
+		end
+	end
+	return slots
+end
+
+return InventoryMath
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 		</Item>
 		<Item class="Folder" referent="RBX26">
@@ -540,6 +795,26 @@ return SurvivalMath
 			<Item class="RemoteEvent" referent="RBX27">
 				<Properties>
 					<string name="Name">MovementState</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX57">
+				<Properties>
+					<string name="Name">PickupItem</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX58">
+				<Properties>
+					<string name="Name">DropItem</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX59">
+				<Properties>
+					<string name="Name">UseItem</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX60">
+				<Properties>
+					<string name="Name">SelectSlot</string>
 				</Properties>
 			</Item>
 		</Item>
@@ -790,6 +1065,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
 local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local WorldGen = require(Shared:WaitForChild("Utilities"):WaitForChild("WorldGen"))
+local InteractionService = require(script.Parent:WaitForChild("InteractionService"))
 
 local W = RunConfig.WorldGen
 local WorldGenerationService = {}
@@ -1035,6 +1311,12 @@ local function buildCampsite()
 	local pit = makeCamp(campsiteFolder, "CampfirePit", 7, 0, 7, 0)
 	pit:SetAttribute("Unlit", true)
 	makeSupplyCache(campsiteFolder, "StarterCrates", 11, 0, -4, math.rad(-30))
+	-- Starter pickups (Phase 5): food + basic resources by the campfire,
+	-- so the interaction/inventory loop is testable from minute one.
+	InteractionService.CreatePickup(campsiteFolder, "berry", 3, Vector3.new(4, 0, -5), 20)
+	InteractionService.CreatePickup(campsiteFolder, "berry", 2, Vector3.new(-3, 0, -8), 140)
+	InteractionService.CreatePickup(campsiteFolder, "wood", 2, Vector3.new(-6, 0, 9), 70)
+	InteractionService.CreatePickup(campsiteFolder, "stone", 1, Vector3.new(12, 0, 9), 0)
 end
 
 local function placeLandmarks()
@@ -1354,6 +1636,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local SurvivalMath = require(Shared:WaitForChild("Utilities"):WaitForChild("SurvivalMath"))
 local MovementStateService = require(script.Parent:WaitForChild("MovementStateService"))
 
@@ -1466,7 +1749,402 @@ function SurvivalService.Get(player)
 	return stats[player]
 end
 
+-- Restores hunger (food consumption, Phase 5). Returns new hunger, or
+-- nil when the player has no survival state. Server-side only: clients
+-- request eating via InventoryService, never set hunger directly.
+function SurvivalService.AddHunger(player, amount)
+	local st = stats[player]
+	local validated = Validate.number(amount, 0, 1000)
+	if not st or not validated then
+		return nil
+	end
+	st.hunger = SurvivalMath.clamp(st.hunger + validated, 0, S.MaxHunger)
+	publish(player, st)
+	return st.hunger
+end
+
 return SurvivalService
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX55">
+				<Properties>
+					<string name="Name">InteractionService</string>
+					<ProtectedString name="Source"><![CDATA[-- InteractionService (server, Phase 5): validated world interactions.
+-- Phase 5 scope is item pickups (doors/containers/stations arrive with
+-- their phases and plug into the same attempt pattern):
+--   attemptPickup(player, model):
+--     rate limit -> model is our pickup (ItemId attribute + defs) ->
+--     not already claimed -> player alive -> SERVER distance check
+--     (<= RunConfig.Inventory.PickupMaxDistance from the character
+--     root to the pickup pivot) -> capacity pre-check -> claim flag ->
+--     InventoryService.AddItemForPlayer -> destroy model.
+-- The claim flag is set with no yields between check and set, and
+-- Luau handlers run sequentially, so two players (or a prompt + a
+-- forged remote) grabbing the same pickup cannot both succeed.
+-- ProximityPrompt.Triggered reaches the server directly; the
+-- PickupItem remote goes through the identical handler, so forged
+-- remotes gain nothing — distance/claim/capacity are rechecked here.
+-- Touched is never trusted for items.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local ItemDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("ItemDefinitions"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+
+local InteractionService = {}
+
+local inventoryService = nil
+local lastAttemptAt = {} -- [Player] = os.clock()
+
+local function makePart(parent, shape, size, cframe, color, material)
+	local part = Instance.new("Part")
+	part.Shape = shape
+	part.Size = size
+	part.CFrame = cframe
+	part.Color = color
+	part.Material = material
+	part.Anchored = true
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = parent
+	return part
+end
+
+local function attemptPickup(player, model)
+	if not inventoryService then
+		return false
+	end
+	local now = os.clock()
+	local last = lastAttemptAt[player]
+	if last and (now - last) < 0.15 then
+		return false
+	end
+	lastAttemptAt[player] = now
+
+	if typeof(model) ~= "Instance" or not model:IsA("Model") or not model.Parent then
+		return false
+	end
+	local itemId = Validate.string(model:GetAttribute("ItemId"), 32)
+	local def = itemId and ItemDefinitions[itemId] or nil
+	if not def then
+		return false
+	end
+	if model:GetAttribute("Claimed") == true then
+		return false
+	end
+	local count = Validate.number(model:GetAttribute("Count"), 1, 999)
+	if not count or math.floor(count) ~= count then
+		return false
+	end
+
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or not root then
+		return false
+	end
+	local pivotPos = model:GetPivot().Position
+	if (root.Position - pivotPos).Magnitude > RunConfig.Inventory.PickupMaxDistance then
+		return false
+	end
+
+	-- Synchronous claim: no yield between check, flag and grant.
+	model:SetAttribute("Claimed", true)
+	if not inventoryService.AddItemForPlayer(player, itemId, count) then
+		model:SetAttribute("Claimed", false)
+		return false
+	end
+	model:Destroy()
+	return true
+end
+
+local function registerPickup(model)
+	local prompt = model:FindFirstChild("PickupPrompt", true)
+	if prompt and prompt:IsA("ProximityPrompt") then
+		prompt.Triggered:Connect(function(player)
+			attemptPickup(player, model)
+		end)
+	end
+end
+
+-- Builds an anchored low-poly pickup model at a ground position.
+-- yawDegrees is orientation around Y. Used by world generation
+-- (starter pickups) and InventoryService drops. The ProximityPrompt
+-- Triggered connection is wired once Init() has run; pickups created
+-- before Init still work through the PickupItem remote handler.
+function InteractionService.CreatePickup(parent, itemId, count, groundPos, yawDegrees)
+	local def = ItemDefinitions[itemId]
+	if not def then
+		return nil
+	end
+	local rgb = def.Rgb
+	local color = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+	local model = Instance.new("Model")
+	model.Name = "Pickup_" .. itemId
+	local base = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDegrees or 0), 0)
+	local mainPart = nil
+
+	local function p(shape, size, offset, partColor, material, rot)
+		local cf = base * CFrame.new(offset)
+		if rot then
+			cf *= rot
+		end
+		local part = makePart(model, shape, size, cf, partColor, material)
+		if not mainPart then
+			mainPart = part
+		end
+		return part
+	end
+
+	if itemId == "berry" then
+		mainPart = p(Enum.PartType.Ball, Vector3.new(1.7, 1.3, 1.7), Vector3.new(0, 0.9, 0), color, Enum.Material.LeafyGrass)
+		for i = 1, 5 do
+			local a = (i / 5) * math.pi * 2
+			p(Enum.PartType.Ball, Vector3.new(0.35, 0.35, 0.35),
+				Vector3.new(math.cos(a) * 0.7, 1.2 + (i % 2) * 0.3, math.sin(a) * 0.7),
+				Color3.fromRGB(200, 50, 70), Enum.Material.SmoothPlastic)
+		end
+	elseif itemId == "wood" then
+		mainPart = p(Enum.PartType.Cylinder, Vector3.new(2.6, 0.7, 0.7), Vector3.new(0, 0.45, 0), color, Enum.Material.Wood, CFrame.Angles(0, 0, math.rad(90)))
+	elseif itemId == "stick" then
+		mainPart = p(Enum.PartType.Cylinder, Vector3.new(2.2, 0.28, 0.28), Vector3.new(0, 0.3, 0), color, Enum.Material.Wood, CFrame.Angles(0, math.rad(25), math.rad(90)))
+		p(Enum.PartType.Cylinder, Vector3.new(2.2, 0.28, 0.28), Vector3.new(0.2, 0.45, 0.2), color, Enum.Material.Wood, CFrame.Angles(0, math.rad(-30), math.rad(90)))
+	elseif itemId == "stone" then
+		mainPart = p(Enum.PartType.Ball, Vector3.new(1.5, 1.1, 1.4), Vector3.new(0, 0.5, 0), color, Enum.Material.Slate)
+	else -- raw_meat and anything else: simple slab
+		mainPart = p(Enum.PartType.Ball, Vector3.new(1.4, 0.9, 1.1), Vector3.new(0, 0.5, 0), color, Enum.Material.SmoothPlastic)
+	end
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "PickupPrompt"
+	prompt.ActionText = "Pickup"
+	prompt.ObjectText = def.Name .. (count > 1 and (" x" .. tostring(count)) or "")
+	prompt.MaxActivationDistance = RunConfig.Inventory.PickupMaxDistance
+	prompt.HoldDuration = 0
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = mainPart
+
+	model:SetAttribute("ItemId", itemId)
+	model:SetAttribute("Count", math.floor(count))
+	model.WorldPivot = mainPart.CFrame
+	model.Parent = parent
+
+	if inventoryService then
+		registerPickup(model)
+	end
+	return model
+end
+
+function InteractionService.Init(inventorySvc, pickupRemote)
+	assert(inventorySvc, "InteractionService needs InventoryService")
+	inventoryService = inventorySvc
+
+	if pickupRemote then
+		pickupRemote.OnServerEvent:Connect(function(player, rawModel)
+			attemptPickup(player, rawModel)
+		end)
+	end
+
+	Players.PlayerRemoving:Connect(function(player)
+		lastAttemptAt[player] = nil
+	end)
+end
+
+-- Exported for tests/future interactables sharing the validation path.
+InteractionService.AttemptPickup = attemptPickup
+
+return InteractionService
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX56">
+				<Properties>
+					<string name="Name">InventoryService</string>
+					<ProtectedString name="Source"><![CDATA[-- InventoryService (server, Phase 5): authoritative per-player
+-- inventories (5-slot hotbar + 8 backpack slots = 13). Clients never
+-- decide inventory outcomes: they send requests (DropItem/UseItem/
+-- SelectSlot remotes) which are type-checked, range-checked and rate
+-- limited here; the server mutates state and publishes a snapshot
+-- string attribute (InventoryMath.encodeSnapshot) for HUD rendering.
+-- Other services add items via AddItemForPlayer (all-or-nothing via
+-- canFit pre-check), so two players grabbing the same pickup can
+-- never duplicate it (see InteractionService).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local ItemDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("ItemDefinitions"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+local InventoryMath = require(Shared:WaitForChild("Utilities"):WaitForChild("InventoryMath"))
+local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
+local InteractionService = require(script.Parent:WaitForChild("InteractionService"))
+
+local CAPACITY = (RunConfig.Inventory and RunConfig.Inventory.TotalSlots) or 13
+local HOTBAR_SIZE = (RunConfig.Inventory and RunConfig.Inventory.HotbarSlots) or 5
+
+local InventoryService = {}
+local inventories = {} -- [Player] = { Inv=..., Selected=int }
+local lastActionAt = {} -- [Player] = os.clock()
+
+local function rateLimited(player)
+	local now = os.clock()
+	local last = lastActionAt[player]
+	if last and (now - last) < 0.1 then
+		return true
+	end
+	lastActionAt[player] = now
+	return false
+end
+
+local function publish(player)
+	local state = inventories[player]
+	if not state then
+		return
+	end
+	player:SetAttribute("InventorySnapshot", InventoryMath.encodeSnapshot(state.Inv))
+	player:SetAttribute("HotbarIndex", state.Selected)
+end
+
+local function parseSlotIndex(value, max)
+	local n = Validate.number(value, 1, max)
+	if not n or math.floor(n) ~= n then
+		return nil
+	end
+	return n
+end
+
+function InventoryService.Init(remotes)
+	assert(remotes.dropItem and remotes.useItem and remotes.selectSlot, "inventory remotes required")
+
+	local function setupPlayer(player)
+		if inventories[player] then
+			return
+		end
+		inventories[player] = {
+			Inv = InventoryMath.newInventory(CAPACITY, HOTBAR_SIZE),
+			Selected = 1,
+		}
+		publish(player)
+	end
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		setupPlayer(player)
+	end
+	Players.PlayerAdded:Connect(setupPlayer)
+	Players.PlayerRemoving:Connect(function(player)
+		inventories[player] = nil
+		lastActionAt[player] = nil
+	end)
+
+	-- Drop one stack portion as a world pickup in front of the player.
+	remotes.dropItem.OnServerEvent:Connect(function(player, rawSlot, rawCount)
+		local state = inventories[player]
+		if not state or rateLimited(player) then
+			return
+		end
+		local parsedSlot = parseSlotIndex(rawSlot, CAPACITY)
+		local count = parsedSlot and parseSlotIndex(rawCount, 999) or nil
+		if not parsedSlot or not count then
+			return
+		end
+		local slot = state.Inv.Slots[parsedSlot]
+		if not slot or slot.Count < count then
+			return
+		end
+		local itemId = slot.Id
+		if not InventoryMath.removeFromSlot(state.Inv, parsedSlot, count) then
+			return
+		end
+		publish(player)
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root then
+			local dropped = workspace:FindFirstChild("DroppedItems")
+			if not dropped then
+				dropped = Instance.new("Folder")
+				dropped.Name = "DroppedItems"
+				dropped.Parent = workspace
+			end
+			local pos = root.Position + root.CFrame.LookVector * 4
+			InteractionService.CreatePickup(dropped, itemId, count, Vector3.new(pos.X, root.Position.Y - 2, pos.Z), root.Orientation.Y)
+		end
+	end)
+
+	-- Use/eat the selected stack (food restores hunger server-side).
+	remotes.useItem.OnServerEvent:Connect(function(player, rawSlot)
+		local state = inventories[player]
+		if not state or rateLimited(player) then
+			return
+		end
+		local index = parseSlotIndex(rawSlot, CAPACITY)
+		if not index then
+			return
+		end
+		local slot = state.Inv.Slots[index]
+		if not slot then
+			return
+		end
+		local def = ItemDefinitions[slot.Id]
+		if not def or not def.FoodValue or def.FoodValue <= 0 then
+			return
+		end
+		local newHunger = SurvivalService.AddHunger(player, def.FoodValue)
+		if newHunger == nil then
+			return
+		end
+		InventoryMath.removeFromSlot(state.Inv, index, 1)
+		publish(player)
+	end)
+
+	remotes.selectSlot.OnServerEvent:Connect(function(player, rawIndex)
+		local state = inventories[player]
+		if not state or rateLimited(player) then
+			return
+		end
+		local index = parseSlotIndex(rawIndex, HOTBAR_SIZE)
+		if not index then
+			return
+		end
+		state.Selected = index
+		publish(player)
+	end)
+end
+
+-- For InteractionService / future gathering: add only if it all fits.
+-- Returns true when the full count was added (and snapshot published).
+function InventoryService.AddItemForPlayer(player, itemId, count)
+	local state = inventories[player]
+	if not state then
+		return false
+	end
+	if not InventoryMath.canFit(state.Inv, ItemDefinitions, itemId, count) then
+		return false
+	end
+	local added = InventoryMath.addItem(state.Inv, ItemDefinitions, itemId, count)
+	if added ~= count then
+		return false
+	end
+	publish(player)
+	return true
+end
+
+function InventoryService.GetInventory(player)
+	local state = inventories[player]
+	return state and state.Inv or nil
+end
+
+function InventoryService.GetSelected(player)
+	local state = inventories[player]
+	return state and state.Selected or 1
+end
+
+return InventoryService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -1493,12 +2171,22 @@ if not remotes then
 	remotes.Parent = ReplicatedStorage
 end
 
-local movementRemote = remotes:FindFirstChild(RunConfig.Remotes.MovementState)
-if not movementRemote then
-	movementRemote = Instance.new("RemoteEvent")
-	movementRemote.Name = RunConfig.Remotes.MovementState
-	movementRemote.Parent = remotes
+local function ensureRemote(name)
+	local existing = remotes:FindFirstChild(name)
+	if existing then
+		return existing
+	end
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = name
+	remote.Parent = remotes
+	return remote
 end
+
+local movementRemote = ensureRemote(RunConfig.Remotes.MovementState)
+local pickupRemote = ensureRemote(RunConfig.Remotes.PickupItem)
+local dropRemote = ensureRemote(RunConfig.Remotes.DropItem)
+local useRemote = ensureRemote(RunConfig.Remotes.UseItem)
+local selectRemote = ensureRemote(RunConfig.Remotes.SelectSlot)
 
 local Services = ServerScriptService:WaitForChild("Services")
 local MovementStateService = require(Services:WaitForChild("MovementStateService"))
@@ -1506,14 +2194,22 @@ local WorldGenerationService = require(Services:WaitForChild("WorldGenerationSer
 local GameRunService = require(Services:WaitForChild("GameRunService"))
 local TimeService = require(Services:WaitForChild("TimeService"))
 local SurvivalService = require(Services:WaitForChild("SurvivalService"))
+local InventoryService = require(Services:WaitForChild("InventoryService"))
+local InteractionService = require(Services:WaitForChild("InteractionService"))
 
 MovementStateService.Init(movementRemote)
+InventoryService.Init({
+	dropItem = dropRemote,
+	useItem = useRemote,
+	selectSlot = selectRemote,
+})
+InteractionService.Init(InventoryService, pickupRemote)
 WorldGenerationService.Start()
 GameRunService.Start()
 TimeService.Init(GameRunService.GetFolder())
 SurvivalService.Init()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, WorldGenerationService, GameRunService, TimeService, SurvivalService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService)")
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -2446,6 +3142,179 @@ RunService.RenderStepped:Connect(function()
 		warning.Visible = false
 	end
 end)
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX61">
+				<Properties>
+					<string name="Name">InventoryClient</string>
+					<ProtectedString name="Source"><![CDATA[-- InventoryClient (client, Phase 5): hotbar + backpack presentation.
+-- Reads the server-published InventorySnapshot/HotbarIndex attributes
+-- (never decides outcomes): number keys 1-5 select, F uses/eats the
+-- selected stack, G drops one, Tab toggles the backpack list. All
+-- mutations go through InventoryService remotes for server validation.
+-- Pickups use ProximityPrompt (E / tap); InteractionService revalidates
+-- distance/claim/capacity server-side on every attempt.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ItemDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("ItemDefinitions"))
+local InventoryMath = require(Shared:WaitForChild("Utilities"):WaitForChild("InventoryMath"))
+
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local useRemote = remotes:WaitForChild("UseItem")
+local dropRemote = remotes:WaitForChild("DropItem")
+local selectRemote = remotes:WaitForChild("SelectSlot")
+
+local TOTAL_SLOTS = 13
+local HOTBAR_SIZE = 5
+local selected = 1
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "InventoryHUD"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- Hotbar (5 slots above the stamina/hunger bars).
+local hotbar = Instance.new("Frame")
+hotbar.Name = "Hotbar"
+hotbar.Parent = gui
+hotbar.AnchorPoint = Vector2.new(0.5, 1)
+hotbar.Position = UDim2.new(0.5, 0, 1, -176) -- above the touch-button cluster (avoids overlap)
+hotbar.Size = UDim2.new(0, HOTBAR_SIZE * 60 + (HOTBAR_SIZE - 1) * 6, 0, 56)
+hotbar.BackgroundTransparency = 1
+
+local slotLabels = {}
+local slotFrames = {}
+for i = 1, HOTBAR_SIZE do
+	local frame = Instance.new("Frame")
+	frame.Name = "Slot" .. tostring(i)
+	frame.Parent = hotbar
+	frame.Position = UDim2.new(0, (i - 1) * 66, 0, 0)
+	frame.Size = UDim2.new(0, 60, 0, 56)
+	frame.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+	frame.BackgroundTransparency = 0.15
+	frame.BorderSizePixel = 0
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = frame
+	local label = Instance.new("TextLabel")
+	label.Name = "Label"
+	label.Parent = frame
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 13
+	label.TextColor3 = Color3.fromRGB(235, 238, 245)
+	label.Text = tostring(i)
+	slotFrames[i] = frame
+	slotLabels[i] = label
+end
+
+-- Backpack panel (Tab): full slot listing.
+local panel = Instance.new("Frame")
+panel.Name = "BackpackPanel"
+panel.Parent = gui
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.new(0.5, 0, 0.45, 0)
+panel.Size = UDim2.new(0, 360, 0, 300)
+panel.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+panel.BackgroundTransparency = 0.1
+panel.BorderSizePixel = 0
+panel.Visible = false
+local panelCorner = Instance.new("UICorner")
+panelCorner.CornerRadius = UDim.new(0, 12)
+panelCorner.Parent = panel
+local panelTitle = Instance.new("TextLabel")
+panelTitle.Parent = panel
+panelTitle.Position = UDim2.new(0, 14, 0, 10)
+panelTitle.Size = UDim2.new(1, -28, 0, 20)
+panelTitle.BackgroundTransparency = 1
+panelTitle.Font = Enum.Font.GothamBold
+panelTitle.TextSize = 15
+panelTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+panelTitle.TextXAlignment = Enum.TextXAlignment.Left
+panelTitle.Text = "BACKPACK  (F use · G drop · 1-5 select)"
+local panelBody = Instance.new("TextLabel")
+panelBody.Parent = panel
+panelBody.Position = UDim2.new(0, 14, 0, 38)
+panelBody.Size = UDim2.new(1, -28, 1, -50)
+panelBody.BackgroundTransparency = 1
+panelBody.Font = Enum.Font.Code
+panelBody.TextSize = 14
+panelBody.TextXAlignment = Enum.TextXAlignment.Left
+panelBody.TextYAlignment = Enum.TextYAlignment.Top
+panelBody.TextColor3 = Color3.fromRGB(225, 229, 238)
+panelBody.Text = "(empty)"
+
+local lastSnapshot = nil
+local function refreshFromAttributes()
+	local snapshot = player:GetAttribute("InventorySnapshot")
+	local hotbarIndex = player:GetAttribute("HotbarIndex")
+	if type(hotbarIndex) == "number" and hotbarIndex >= 1 and hotbarIndex <= HOTBAR_SIZE then
+		selected = math.floor(hotbarIndex)
+	end
+	if snapshot == lastSnapshot and typeof(snapshot) == "string" then
+		-- Still refresh highlight when only the selection changed.
+		for i = 1, HOTBAR_SIZE do
+			slotFrames[i].BackgroundColor3 = i == selected
+				and Color3.fromRGB(86, 110, 140)
+				or Color3.fromRGB(28, 31, 40)
+		end
+		return
+	end
+	lastSnapshot = snapshot
+	local slots = InventoryMath.decodeSnapshot(snapshot, TOTAL_SLOTS)
+	local lines = {}
+	for i = 1, TOTAL_SLOTS do
+		local slot = slots[i]
+		local def = slot and ItemDefinitions[slot.Id] or nil
+		local display = def and def.Name or (slot and slot.Id or nil)
+		if i <= HOTBAR_SIZE then
+			slotLabels[i].Text = tostring(i) .. "\n" .. (slot and (display .. " x" .. tostring(slot.Count)) or "-")
+			slotFrames[i].BackgroundColor3 = i == selected
+				and Color3.fromRGB(86, 110, 140)
+				or Color3.fromRGB(28, 31, 40)
+		end
+		table.insert(lines, tostring(i) .. ". " .. (slot and (display .. " x" .. tostring(slot.Count)) or "(empty)"))
+	end
+	panelBody.Text = table.concat(lines, "\n")
+end
+
+local KEY_TO_SLOT = {
+	[Enum.KeyCode.One] = 1,
+	[Enum.KeyCode.Two] = 2,
+	[Enum.KeyCode.Three] = 3,
+	[Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.Five] = 5,
+}
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	local slotPick = KEY_TO_SLOT[input.KeyCode]
+	if slotPick then
+		selected = slotPick
+		selectRemote:FireServer(slotPick)
+		refreshFromAttributes()
+	elseif input.KeyCode == Enum.KeyCode.F then
+		useRemote:FireServer(selected)
+	elseif input.KeyCode == Enum.KeyCode.G then
+		dropRemote:FireServer(selected, 1)
+	elseif input.KeyCode == Enum.KeyCode.Tab then
+		panel.Visible = not panel.Visible
+	end
+end)
+
+-- Attribute-driven refresh (server snapshot/selection changes).
+player:GetAttributeChangedSignal("InventorySnapshot"):Connect(refreshFromAttributes)
+player:GetAttributeChangedSignal("HotbarIndex"):Connect(refreshFromAttributes)
+refreshFromAttributes()
 ]]></ProtectedString>
 				</Properties>
 			</Item>
