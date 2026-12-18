@@ -62,7 +62,7 @@ Severity: Critical (blocks play/progress) · Major (feature wrong/missing vs. pl
 
 - **Severity:** Minor (test coverage; Phase 2 to close)
 - **Detail:** MASTER_PLAN Phase 1 acceptance asks for a local Studio server with multiple test clients sharing consistent authoritative state. Phase 1 verification used the MCP single-client playtest: server-side attributes were read on the Server datamodel and replication confirmed on the Client datamodel, and spoof/rate-limit cases were exercised — but two simultaneous clients were never in one session.
-- **Workaround/status:** Run a 2-client Studio Test-tab session in Phase 2 (also re-verifies `GameRun` state visibility from a second client). Do not claim Phase 1 multiplayer acceptance as fully verified until then.
+- **Workaround/status:** Phase 5's simultaneous-pickup test and Phase 7's teammate revive both need this session — neither ran yet (single-client MCP playtests only, so far). Downed→bleed-out→respawn verified solo in Phase 7; revive prompt + validation code-verified. Do not claim multiplayer acceptance until a true 2-client session runs.
 
 ## KI-10 — `ForgottenForest.rbxlx.lock` appears while Studio has the place open
 

@@ -60,8 +60,10 @@ function InventoryService.Init(remotes)
 		if inventories[player] then
 			return
 		end
+		local inv = InventoryMath.newInventory(CAPACITY, HOTBAR_SIZE)
+		InventoryMath.addItem(inv, ItemDefinitions, "club", 1) -- Phase 7 starter weapon
 		inventories[player] = {
-			Inv = InventoryMath.newInventory(CAPACITY, HOTBAR_SIZE),
+			Inv = inv,
 			Selected = 1,
 		}
 		publish(player)

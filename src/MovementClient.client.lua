@@ -613,6 +613,27 @@ local function toggleCameraMode()
 	end
 end
 
+-- Attack (Phase 7): resolved lazily like the movement remote; the
+-- server validates cooldown/stamina/weapon/range/line-of-sight.
+local attackRemote = nil
+local function tryAttack()
+	task.spawn(function()
+		local ok = pcall(function()
+			if not attackRemote then
+				local replicatedStorage = game:GetService("ReplicatedStorage")
+				local remotes = replicatedStorage:WaitForChild("Remotes", 2)
+				attackRemote = remotes and remotes:WaitForChild("Attack", 2) or nil
+			end
+			if attackRemote then
+				attackRemote:FireServer()
+			end
+		end)
+		if not ok then
+			attackRemote = nil
+		end
+	end)
+end
+
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
@@ -621,6 +642,8 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		tryDash()
 	elseif input.KeyCode == Enum.KeyCode.V or input.KeyCode == Enum.KeyCode.ButtonUp then
 		toggleCameraMode()
+	elseif input.KeyCode == Enum.KeyCode.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
+		tryAttack()
 	end
 end)
 
@@ -665,6 +688,9 @@ end)
 makeTouchButton("CameraButton", -276, "CAMERA", function()
 	toggleCameraMode()
 end)
+makeTouchButton("AttackButton", -360, "ATTACK", function()
+	tryAttack()
+end)
 
 RunService.RenderStepped:Connect(function(dt)
 	if workspace.CurrentCamera then
@@ -678,6 +704,16 @@ RunService.RenderStepped:Connect(function(dt)
 			endDash()
 		end
 		publishMovementState("dead")
+		return
+	end
+
+	-- Downed (Phase 7): server owns the state via the Downed attribute.
+	-- Movement is locked locally to match (WalkSpeed is client-set here).
+	if player:GetAttribute("Downed") == true then
+		humanoid.WalkSpeed = 0
+		humanoid.JumpPower = 0
+		publishMovementState("downed")
+		updateHud()
 		return
 	end
 

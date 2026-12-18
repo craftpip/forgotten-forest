@@ -54,11 +54,11 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] ResourceService: nodes with health/yields/visual depletion/respawn (tree/rock/berry); chop/mine/gather via validated prompt+remote. Hunting/tool requirements arrive with Phases 7/9 weapons
 - [x] CampfireService: fuel/light/burn/extinguish-relight (stick-first, levels 1–6 radii 30→110, atomic upgrade costs, level persists unlit), flame/light/particles, low-fuel warning (client), `IsProtected` server query. Cooking (Phase 10) and weather fuel effects (Phase 14) plug into the same tick later
 
-## Phase 7 — Wildlife + combat
+## Phase 7 — Wildlife + combat (DONE 2026-12-16, revive/multiplayer partial)
 
-- [ ] AnimalService/AI states (idle/wander/patrol/investigate/chase/attack/flee/retreat/dead), PathfindingService with throttled repaths
-- [ ] CombatService: melee + ranged + utility (torch/flashlight/flares/traps), server-validated hits, cooldowns, stamina, ammo, armor, hit reactions, loot
-- [ ] Death flow: downed/revive/bleed-out, drop/retain rules, spectator, solo & team-wipe defeat, disconnect/reset exploit checks
+- [x] AnimalService/AI: rabbit/deer (wander/flee), wolf (investigate-at-range/chase/attack; retreat/flee when hurt), dead→loot+respawn; throttled PathfindingService repaths per animal coroutine
+- [x] CombatService: **melee** server-validated (cooldown/stamina/selected weapon/range/cone/LOS), starter club + axe defined; ranged weapons, ammo, armor, traps/flashlight deferred to their crafting tiers/later phases
+- [x] Death flow: downed + bleed-out + prompt revive (server-validated); solo bleed-out → respawn verified live. Spectator mode, drop/retain rules, team-wipe defeat, disconnect/reset exploit checks: later phases (lobby/session work Phase 18). Two-player revive live test pending (KI-11)
 
 ## Phase 8 — Horror + stealth (Hollow Stalker)
 

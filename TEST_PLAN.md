@@ -10,8 +10,9 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 4. `lua5.4 tests/phase4_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 5. `lua5.4 tests/phase5_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 6. `lua5.4 tests/phase6_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
-7. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
-8. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+7. `lua5.4 tests/phase7_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
+8. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+9. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
 
@@ -91,3 +92,7 @@ Per user request, Phases 1–4 were re-tested live before Phase 5 verification (
 ## Phase 6 results (2026-12-16)
 
 Headless `phase6_test.lua` passes (campfire radii/costs, fuel clamp/burn, atomic upgrade payment). Studio (applied via MCP into the open instance, no restart): ResourceService converted 40 trees/20 rocks/12 berry bushes; single harvest granted wood+2/stick+1 with node health 3→2; automated loop gathered exactly 24 wood/12 stick/12 stone; campfire upgrade 1→2 deducted exact costs (radius 45); stick-first fueling lit the fire (flame visible, light on), burn tick decreased fuel, LowFuel warning visible at <30 s. **Not verified live:** node respawn after 120–180 s timers, prompt-hold path distinct from the identical remote handler, cooking/weather hooks (later phases).
+
+## Phase 7 results (2026-12-16)
+
+Headless `phase7_test.lua` passes (weapon defs/config, cone/target selection incl. blocked/out-of-range/perpendicular cases). Studio (open instance, no restart): 15 animals (8 rabbit/4 deer/3 wolf) spawned clean; starter club in slot 1; club melee killed a rabbit (20→8→0 across repositioned swings, `Pickup_raw_meat` loot spawned, stamina charged per swing); wolf bites wore the player 100→3 standing, next lethal hit entered **downed** (Health pinned, RevivePrompt present, movement state `downed`), and after the 30 s bleed-out the player respawned at camp. **Not verified:** teammate revive (needs second client, KI-11), animal 60 s respawn observation, LOS-blocked swing live case (logic headless-covered), ranged weapons (deferred).

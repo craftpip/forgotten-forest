@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 6). Update this file whenever structure, networking or persistence changes.
+Last updated: 2026-12-16 (Phase 7). Update this file whenever structure, networking or persistence changes.
 
 ## 1. Current project structure
 
@@ -30,18 +30,21 @@ Last updated: 2026-12-16 (Phase 6). Update this file whenever structure, network
 │   │   ├── InventoryService.lua       ← ModuleScript → Services (Phase 5 authoritative inventories)
 │   │   ├── InteractionService.lua     ← ModuleScript → Services (Phase 5 validated pickups)
 │   │   ├── ResourceService.lua        ← ModuleScript → Services (Phase 6 harvest nodes)
-│   │   └── CampfireService.lua        ← ModuleScript → Services (Phase 6 campfire)
+│   │   ├── CampfireService.lua        ← ModuleScript → Services (Phase 6 campfire)
+│   │   ├── AnimalService.lua          ← ModuleScript → Services (Phase 7 wildlife AI)
+│   │   └── CombatService.lua          ← ModuleScript → Services (Phase 7 melee)
 │   └── Shared/
 │       ├── Config/RunConfig.lua       ← ModuleScript (BALANCING.md mirror; single source for numbers)
 │       ├── Config/ItemDefinitions.lua ← ModuleScript (Phase 5 item catalogue)
-│       └── Utilities/Validate.lua, RunStateMachine.lua, WorldGen.lua, DayCycle.lua, SurvivalMath.lua, InventoryMath.lua, CampfireMath.lua  ← pure modules (headless-tested)
+│       └── Utilities/Validate.lua, RunStateMachine.lua, WorldGen.lua, DayCycle.lua, SurvivalMath.lua, InventoryMath.lua, CampfireMath.lua, CombatMath.lua  ← pure modules (headless-tested)
 └── tests/
     ├── logic_test.lua                 ← headless mock test of MovementClient (dash design)
     ├── phase1_test.lua                ← headless tests for RunConfig/Validate/RunStateMachine
     ├── worldgen_test.lua              ← headless tests for WorldGen chunk seeds/blend/spacing
     ├── phase4_test.lua                ← headless tests for DayCycle/SurvivalMath
     ├── phase5_test.lua                ← headless tests for ItemDefinitions/InventoryMath
-    └── phase6_test.lua                ← headless tests for CampfireMath/config
+    ├── phase6_test.lua                ← headless tests for CampfireMath/config
+    └── phase7_test.lua                ← headless tests for CombatMath/weapons
 ```
 
 Workflow (unchanged from source project): `src/` is the source of truth → `python3 build.py` embeds the Lua files into `ForgottenForest.rbxlx` XML → open in Roblox Studio (Vinegar Flatpak on this Linux machine) → F5 Play. Headless checks first: all three `tests/*_test.lua` suites must print `ALL CHECKS PASSED`.
@@ -80,6 +83,7 @@ Determinism (verified in Studio): same seed (424242) twice → identical landmar
 
 ### Time & survival (Phase 4)
 
+- Wildlife/combat/death (Phase 7): `AnimalService` (rabbit/deer prey, wolf hunter; per-animal AI coroutines, throttled pathfinding, raw_meat loot + respawn), `CombatService` (server-validated melee: cooldown/stamina/selected weapon/range/cone/LOS via pure `CombatMath`; starter club on join), and `SurvivalService.ApplyDamage` routing ALL player damage into downed (Health=1, PlatformStand, revive prompt, `downed` movement state) → bleed-out death, or teammate revive to 30 HP.
 - Resources/campfire (Phase 6): `ResourceService` converts nearest trees/rocks to harvest nodes + plants berry bushes; validated harvests grant yields, nodes deplete visually and respawn. `CampfireService` owns the campsite pit (fuel seconds, levels 1–6 with radii 30→110, burn tick, flame/light/FX, `IsProtected` query for AI); `CampfireClient` shows low-fuel warnings.
 - Inventory/interaction (Phase 5): `InventoryService` owns per-player 13-slot inventories + Drop/Use/Select remotes (validated/rate-limited, snapshot attribute published); `InteractionService` handles pickup models/prompts with atomic server-side claim (distance ≤12, capacity pre-check). `InventoryClient` renders hotbar/backpack from attributes (1–5/F/G/Tab).
 - `TimeService` (server): on every `GameRun` state change (and `DevCycleScale` change) publishes `PhaseStartServerTime`/`PhaseEndServerTime`/`PhaseDurationSeconds`/`SunsetWarning` on the GameRun folder using `workspace:GetServerTimeNow()`. `TimeClient` (each client) computes progress locally, maps phase+progress through pure `DayCycle` to ClockTime/daylight/sunset factors, and applies Lighting/Brightness/Ambient/Fog/Atmosphere locally — consistent cycle for all players with zero per-frame replication. Sunset warnings show during Sunset and the last 20 s of Daytime.

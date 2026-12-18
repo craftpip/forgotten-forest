@@ -40,6 +40,7 @@ RunConfig.Remotes = {
 	HarvestNode = "HarvestNode", -- client -> server, (node Instance)
 	AddCampfireFuel = "AddCampfireFuel", -- client -> server, ()
 	UpgradeCampfire = "UpgradeCampfire", -- client -> server, ()
+	Attack = "Attack", -- client -> server, () melee swing request
 	-- Minimum seconds between accepted MovementState updates per player.
 	-- State changes are rare (a few per second at most); anything faster
 	-- is spam. Server enforces it; see MovementStateService.
@@ -57,6 +58,7 @@ RunConfig.MovementNoise = {
 	dash = 3.0, -- dash pulse (Phase 2: dash only, slide removed)
 	airborne = 1.0, -- Phase 1 placeholder; refined with perception in Phase 8
 	dead = 0,
+	downed = 0,
 }
 
 -- Run state machine durations are driven by Cycle lengths above. A
@@ -158,6 +160,49 @@ RunConfig.Campfire = {
 		[6] = { { Id = "wood", Count = 100 }, { Id = "stone", Count = 80 }, { Id = "stick", Count = 30 } },
 	},
 	MaxDistance = 14, -- server-validated fuel/upgrade range (studs)
+}
+
+-- Downed/revive (MASTER_PLAN Phase 7 death flow). Lethal damage enters
+-- downed instead of death; bleed-out then kills. Revive by teammate
+-- prompt restores ReviveHealth.
+RunConfig.Downed = {
+	BleedoutSeconds = 30,
+	ReviveHealth = 30,
+	ReviveMaxDistance = 10,
+	ReviveHoldSeconds = 2,
+}
+
+-- Combat (Phase 7). Weapon damage/range live on item definitions;
+-- these are the fallbacks and swing rules.
+RunConfig.Combat = {
+	AttackCooldownSeconds = 0.5,
+	AttackStaminaCost = 10,
+	UnarmedDamage = 5,
+	UnarmedRange = 4,
+	RangeTolerance = 1.5, -- extra studs allowed for latency/aim slack
+	MinDot = 0.3, -- facing cone (~72 degrees half-angle) for target pick
+}
+
+-- Wildlife (Phase 7). Server AI with throttled pathfinding.
+RunConfig.Animals = {
+	RabbitCount = 8,
+	DeerCount = 4,
+	WolfCount = 3,
+	SpawnMinDistance = 60, -- from campsite center
+	SpawnMaxDistance = 280,
+	RespawnSeconds = 60,
+	RabbitHealth = 20,
+	DeerHealth = 40,
+	WolfHealth = 60,
+	RabbitSpeed = 18,
+	DeerSpeed = 20,
+	WolfSpeed = 22,
+	PreyFleeRadius = 14,
+	WolfAggroRadius = 40,
+	WolfAttackRange = 3.5,
+	WolfAttackDamage = 8,
+	WolfAttackCooldownSeconds = 1.2,
+	LootMeatBySpecies = { rabbit = 1, deer = 2, wolf = 1 },
 }
 
 return RunConfig

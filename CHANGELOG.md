@@ -1,5 +1,12 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 7: Wildlife and combat
+
+- `AnimalService`: part-built rabbits (×8), deer (×4), wolves (×3) with Humanoids, spawned 60–280 studs from camp; per-animal AI coroutines (wander with throttled PathfindingService repaths, prey flee, wolf chase + bite damage on cooldown); deaths drop raw_meat pickups and respawn populations after 60 s.
+- `CombatService`: server-validated melee (Attack remote/LMB/R2/touch): cooldown, stamina cost, selected-hotbar weapon (starter club granted on join; axe defined), range/cone/line-of-sight target selection via pure `CombatMath`. Dash remains evasion without i-frames.
+- Death flow: all player damage routes through `SurvivalService.ApplyDamage` — lethal damage enters downed (Health=1, PlatformStand, revive prompt, MovementClient movement lock + `downed` state), bleed-out (30 s) kills to respawn, teammate revive prompt restores 30 HP with server validation. `SpendStamina` exported for combat.
+- Verified live in the already-open Studio (KI-12 respected): 15 animals spawned, club melee killed a rabbit (raw_meat loot dropped, stamina charged), wolf bites downed the player (prompt appeared, state `downed`), bleed-out respawned at camp. Two-player revive not yet run (KI-11).
+
 ## 2026-12-16 — Phase 6: Resource gathering and campfire
 
 - `ResourceService`: converts the 40 nearest trees and 20 rocks to harvestable nodes and plants 12 berry bushes (seeded). Validated harvests (alive/distance ≤14/cooldown/capacity pre-check via prompt or HarvestNode remote) grant tree 2 wood+1 stick (3 hits → stump), rock 2 stone (2 hits → rubble), berry 2 (1 hit → picked clean); nodes deplete visually and respawn after 120/180/90 s.

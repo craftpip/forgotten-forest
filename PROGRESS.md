@@ -1,16 +1,22 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 6 complete)
+Last updated: 2026-12-16 (Phase 7 complete)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 6 — Resource gathering and campfire: COMPLETE.**
-Harvestable trees/rocks/berry bushes with depletion+respawn; campfire with fuel/levels/protection, warning UI. Next: Phase 7 (wildlife + combat). Survival loop basics now playable: gather → fuel → light/upgrade fire → eat berries.
+**Phase 7 — Wildlife and combat: COMPLETE.**
+Rabbits/deer/wolves with server AI, validated melee combat (starter club), downed→bleed-out→respawn flow (revive prompt live; two-player revive unrun). Next: Phase 8 (horror + stealth: the Hollow Stalker).
 
 ## Completed phases
 
+- [x] **Phase 7 — Wildlife and combat**
+  - `AnimalService`: low-poly rabbit (×8, prey), deer (×4, prey), wolf (×3, hunter) part assemblies with Humanoids, spawned 60–280 studs from camp; per-animal coroutines (wander via throttled PathfindingService, flee on proximity/damage, wolf chase + 8-dmg bite on 1.2 s cooldown); deaths drop raw_meat pickups and schedule 60 s respawns.
+  - `CombatService`: validated melee swings (Attack remote / LMB / R2 / touch ATTACK): cooldown 0.5 s, stamina cost via `SurvivalService.SpendStamina`, selected-hotbar weapon (starter **club** granted on join; axe defined for Phase 9), range+cone+LOS target pick via pure `CombatMath`. No i-frames on dash.
+  - Death flow in `SurvivalService`: ALL player damage routes through `ApplyDamage` — lethal hits enter **downed** (Health=1, PlatformStand, revive prompt, 30 s bleed-out → death/respawn); teammate prompt revive restores 30 HP (server-validated distance/alive/not-self). `MovementClient` locks movement while downed and publishes `downed` state (noise 0).
+  - Applied into the already-open Studio via MCP (KI-12 respected) and verified live; see Phase 7 results table.
+- [x] **Phase 6 — Resource gathering and campfire**
 - [x] **Phase 6 — Resource gathering and campfire**
   - `ResourceService`: converts up to 40 nearest trees + 20 rocks to nodes and plants 12 berry bushes (seeded); validated harvests (distance ≤14, alive, cooldown, capacity pre-check) grant yields (tree: 2 wood+1 stick ×3 hits → stump; rock: 2 stone ×2; berry: 2 ×1), depletion visuals + timed respawn (120/180/90 s). Prompt + HarvestNode remote share one handler.
   - `CampfireService`: owns the campsite pit — stick-first fueling (12 s stick / 45 s wood, capacity scales by level), auto-light on fuel, 1 s burn tick, flame/light/particles, upgrade prompt+remote with atomic inventory costs (levels 1–6, radii 30→110), `IsProtected` query for enemy AI, attributes (FuelSeconds/Level/Lit/ProtectionRadius/LowFuel). Level persists when fire dies; protection doesn't.
@@ -65,7 +71,7 @@ Harvestable trees/rocks/berry bushes with depletion+respawn; campfire with fuel/
 
 ## Features in progress
 
-- None. Phase 6 complete; Phase 7 not started.
+- None. Phase 7 complete; Phase 8 not started.
 
 ## Pending features
 
@@ -73,7 +79,7 @@ All of Phases 1–22 in MASTER_PLAN.md. See IMPLEMENTATION_PLAN.md for the full 
 
 ## Blocked features
 
-- None blocking Phase 7. Open test debt: 100-seed harness (Phase 22), mobile perf measurement, real touch/gamepad hardware (KI-05), simultaneous 2-client pickup/harvest race (KI-11), starvation-to-zero soak, node respawn visual cycle soak (120–180 s timers; restore path code-complete, not observed live).
+- None blocking Phase 8. Open test debt: two-player revive + simultaneous pickup/harvest races (KI-11 — downed/bleed-out verified solo; revive prompt exists but needs a second client), real touch/gamepad hardware (KI-05), 100-seed harness + mobile perf (Phases 21/22), starvation soak, node-respawn visual soak.
 - Note: live multiplayer teleport/lobby testing (Phase 18) and any publishing require a separately authorized published experience — not a Phase 0/1 blocker.
 
 ## Test results (Phase 0)
@@ -186,10 +192,22 @@ See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source be
 | HUD screenshot | Hotbar reads Wood x4 / Stick x10 / Stone x2 matching snapshot; campsite scene clean |
 | Node respawn soak / valid upgrade_prompt path | **Not observed live** (120–180 s timers; prompt Triggered path exercised via identical remote handler) |
 
+### Phase 7 results (2026-12-16)
+
+| Test | Result |
+|---|---|
+| Headless (`phase7_test.lua` + all suites) | **ALL CHECKS PASSED** ×7 |
+| Spawn/console | `AnimalService ready (15 animals)`; counts rabbit=8 deer=4 wolf=3; starter `club:1` in slot 1; console clean |
+| Melee (live, club vs rabbit) | First hit 20→8 HP; point-blank retry killed (0 HP), `Pickup_raw_meat` loot spawned in DroppedItems; stamina cost sampled (100→94 after a swing+regen window) |
+| Wolf hunt → downed (live) | Standing near wolf: bites wore health 100→3, lethal hit entered downed instead of death (Health pinned ~1–2, `Downed=true`, RevivePrompt on body, movement state `downed`) |
+| Bleed-out (live) | After 30 s: `Downed=false`, character respawned at campsite platform |
+| Revive by teammate | **Not run** — needs a second client (prompt + validation code-verified; KI-11) |
+| Animal respawn (60 s) | Not observed live (session stopped earlier; code path shares the tested death handler) |
+
 ## Next recommended task
 
-**Phase 7 — Wildlife and combat** (awaiting go-ahead):
-1. AnimalService: passive rabbits/deer (flee/wander) + hostile wolves (chase/attack) built from parts (no external assets), server AI states with throttled PathfindingService repaths; campfire protection respected (wolves may enter camp per plan; supernatural hesitation is Phase 8).
-2. CombatService: melee first (club/axe via crafting-lite or starter tool item) with server-validated hits (range/cooldown/stamina/line-of-sight), dash evasion without i-frames; tools/weapons as inventory items + hotbar use path (extend InventoryService UseItem beyond food).
-3. Death flow: downed state + teammate revive + bleed-out, solo/team-wipe defeat, drop/retain rules — replacing the current plain respawn.
-4. Carry-overs: KI-11 two-client tests (revive is a natural fit), KI-05 hardware.
+**Phase 8 — Intense horror and stealth** (awaiting go-ahead):
+1. The Hollow Stalker: original part-built creature, night-active perception AI (distance/LoS/movement-noise 0.25/1/2/3 → last-known position, investigate/stalk/pursue/search/repelled states), campfire-light repulsion via `CampfireService.IsProtected`, cannot be killed by normal weapons.
+2. EncounterService director: paced scares by night/campaign/players/health/isolation; silence/distortion events; accessibility-safe presentation.
+3. Stealth loop proof: crouched-quiet vs sprint approaches measurably change stalker behaviour (noise events from Phase 1 movement states).
+4. Carry-overs: KI-11 two-client revive test (stalker + revive are natural together), KI-05 hardware.
