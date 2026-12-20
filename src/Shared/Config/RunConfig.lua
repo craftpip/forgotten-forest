@@ -41,6 +41,8 @@ RunConfig.Remotes = {
 	AddCampfireFuel = "AddCampfireFuel", -- client -> server, ()
 	UpgradeCampfire = "UpgradeCampfire", -- client -> server, ()
 	Attack = "Attack", -- client -> server, () melee swing request
+	CraftItem = "CraftItem", -- client -> server, (recipeId)
+	PlaceStructure = "PlaceStructure", -- client -> server, (structureId, Vector3, yawDegrees)
 	-- Minimum seconds between accepted MovementState updates per player.
 	-- State changes are rare (a few per second at most); anything faster
 	-- is spam. Server enforces it; see MovementStateService.

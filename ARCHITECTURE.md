@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 8 implemented; Studio live check pending). Update this file whenever structure, networking or persistence changes.
+Last updated: 2026-12-16 (Phase 9 implemented; live check next Play). Update this file whenever structure, networking or persistence changes.
 
 ## 1. Current project structure
 
@@ -21,6 +21,7 @@ Last updated: 2026-12-16 (Phase 8 implemented; Studio live check pending). Updat
 │   ├── InventoryClient.client.lua     ← LocalScript → StarterPlayerScripts (Phase 5 hotbar/backpack)
 │   ├── CampfireClient.client.lua      ← LocalScript → StarterPlayerScripts (Phase 6 low-fuel warning)
 │   ├── HorrorClient.client.lua        ← LocalScript → StarterPlayerScripts (Phase 8 vignette/cues)
+│   ├── BuildClient.client.lua         ← LocalScript → StarterPlayerScripts (Phase 9 placement ghost)
 │   ├── Server/
 │   │   ├── ServerBootstrap.server.lua ← Script → ServerScriptService (entry point)
 │   │   ├── GameRunService.lua         ← ModuleScript → Services (run state machine publisher)
@@ -35,11 +36,13 @@ Last updated: 2026-12-16 (Phase 8 implemented; Studio live check pending). Updat
 │   │   ├── AnimalService.lua          ← ModuleScript → Services (Phase 7 wildlife AI)
 │   │   ├── CombatService.lua          ← ModuleScript → Services (Phase 7 melee)
 │   │   ├── StalkerService.lua         ← ModuleScript → Services (Phase 8 Hollow Stalker AI)
-│   │   └── EncounterService.lua       ← ModuleScript → Services (Phase 8 director)
+│   │   ├── EncounterService.lua       ← ModuleScript → Services (Phase 8 director)
+│   │   ├── CraftingService.lua        ← ModuleScript → Services (Phase 9 tier-gated crafting)
+│   │   └── BuildingService.lua        ← ModuleScript → Services (Phase 9 validated building)
 │   └── Shared/
 │       ├── Config/RunConfig.lua       ← ModuleScript (BALANCING.md mirror; single source for numbers)
 │       ├── Config/ItemDefinitions.lua ← ModuleScript (Phase 5 item catalogue)
-│       └── Utilities/Validate.lua, RunStateMachine.lua, WorldGen.lua, DayCycle.lua, SurvivalMath.lua, InventoryMath.lua, CampfireMath.lua, CombatMath.lua, PerceptionMath.lua  ← pure modules (headless-tested)
+│       └── Utilities/Validate.lua, RunStateMachine.lua, WorldGen.lua, DayCycle.lua, SurvivalMath.lua, InventoryMath.lua, CampfireMath.lua, CombatMath.lua, PerceptionMath.lua, CraftingMath.lua  ← pure modules (headless-tested)
 └── tests/
     ├── logic_test.lua                 ← headless mock test of MovementClient (dash design)
     ├── phase1_test.lua                ← headless tests for RunConfig/Validate/RunStateMachine
@@ -48,7 +51,8 @@ Last updated: 2026-12-16 (Phase 8 implemented; Studio live check pending). Updat
     ├── phase5_test.lua                ← headless tests for ItemDefinitions/InventoryMath
     ├── phase6_test.lua                ← headless tests for CampfireMath/config
     ├── phase7_test.lua                ← headless tests for CombatMath/weapons
-    └── phase8_test.lua                ← headless tests for PerceptionMath/horror config
+    ├── phase8_test.lua                ← headless tests for PerceptionMath/horror config
+    └── phase9_test.lua                ← headless tests for recipes/buildings/CraftingMath
 ```
 
 Workflow (unchanged from source project): `src/` is the source of truth → `python3 build.py` embeds the Lua files into `ForgottenForest.rbxlx` XML → open in Roblox Studio (Vinegar Flatpak on this Linux machine) → F5 Play. Headless checks first: all three `tests/*_test.lua` suites must print `ALL CHECKS PASSED`.
@@ -87,6 +91,7 @@ Determinism (verified in Studio): same seed (424242) twice → identical landmar
 
 ### Time & survival (Phase 4)
 
+- Crafting/building (Phase 9, implemented — live check next Play): `CraftingService` (tier = lit campfire 1 / bench 2 / cooking station 3; atomic deduct+grant), `BuildingService` (validated placement, overlap/core protection, bed/storage/farm/station prompts, dismantle refunds), `BuildClient` ghost preview with BuildMode guards. Torch PointLight on select; bandage Heal.
 - Horror (Phase 8, implemented — live Studio check pending): `StalkerService` (night-only Hollow Stalker; distance/LOS/movement-noise perception via pure `PerceptionMath`, hearing-gated noise events, plan states, lit-campfire repulsion, attacks through the downed flow; weapons cannot target it), `EncounterService` (paced night cues via GameRun attributes, suppressed while pursuing), `HorrorClient` (cue text + proximity vignette; no audio faked).
 - Wildlife/combat/death (Phase 7): `AnimalService` (rabbit/deer prey, wolf hunter; per-animal AI coroutines, throttled pathfinding, raw_meat loot + respawn), `CombatService` (server-validated melee: cooldown/stamina/selected weapon/range/cone/LOS via pure `CombatMath`; starter club on join), and `SurvivalService.ApplyDamage` routing ALL player damage into downed (Health=1, PlatformStand, revive prompt, `downed` movement state) → bleed-out death, or teammate revive to 30 HP.
 - Resources/campfire (Phase 6): `ResourceService` converts nearest trees/rocks to harvest nodes + plants berry bushes; validated harvests grant yields, nodes deplete visually and respawn. `CampfireService` owns the campsite pit (fuel seconds, levels 1–6 with radii 30→110, burn tick, flame/light/FX, `IsProtected` query for AI); `CampfireClient` shows low-fuel warnings.

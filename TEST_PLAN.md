@@ -12,8 +12,9 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 6. `lua5.4 tests/phase6_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 7. `lua5.4 tests/phase7_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 8. `lua5.4 tests/phase8_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
-9. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
-10. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+9. `lua5.4 tests/phase9_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
+10. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+11. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
 
@@ -101,3 +102,7 @@ Headless `phase7_test.lua` passes (weapon defs/config, cone/target selection inc
 ## Phase 8 results (2026-12-16) — headless + live retest (partial)
 
 `phase8_test.lua` passes headless. Live retest (user reopened Studio): nightfall spawn + dawn despawn verified across repeated fast cycles (console lines + model presence + proximity cleared to 0 at dawn); proximity at 15.7 studs measured 0.695 matching the formula. Attack damage observed across encounters (health 100→19 while funnelled near the stalker) but not isolated to a single bite sample; campfire-repulsion and encounter-cue captures remained partial (test-scale nights expired during tool latency). Retest also caught and fixed a Phase 7 bug: invalid `Enum.KeyCode.MouseButton1` (now `UserInputType.MouseButton1`), verified clean on click after the fix.
+
+## Phase 9 results (2026-12-16) — headless + applied, live pending
+
+`phase9_test.lua` passes headless (all recipe/building references resolve to real items, tier ordering, station/material gates). Phase 9 scripts were applied to the already-open Studio's Edit DataModel via MCP while a Play session ran untouched (verified still in Play afterwards; KI-12). **Live craft/place/prompt checks pending the next Play start**: craft axe at lit campfire, deny spear at tier 1 (no bench), place bench + wall (overlap/core rejections), storage deposit/withdraw round-trip, farm plant→60 s→harvest, dismantle refund, torch light on select, bandage heal.

@@ -261,6 +261,35 @@ function SurvivalService.AddHunger(player, amount)
 	return st.hunger
 end
 
+-- Restores health (bandages, rest). Downed players cannot heal themselves.
+function SurvivalService.Heal(player, amount)
+	local st = stats[player]
+	local validated = Validate.number(amount, 0, 1000)
+	if not st or not validated or st.downed then
+		return false
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return false
+	end
+	humanoid.Health = SurvivalMath.clamp(humanoid.Health + validated, 0, S.MaxHealth)
+	publish(player, st)
+	return true
+end
+
+-- Full stamina restore (bed rest). Returns false while downed.
+function SurvivalService.Rest(player)
+	local st = stats[player]
+	if not st or st.downed then
+		return false
+	end
+	st.stamina = S.MaxStamina
+	st.exhausted = false
+	publish(player, st)
+	return true
+end
+
 -- Spends stamina for actions (attacks). False when exhausted/insufficient.
 function SurvivalService.SpendStamina(player, amount)
 	local st = stats[player]

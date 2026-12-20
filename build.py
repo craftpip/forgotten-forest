@@ -65,6 +65,12 @@ perception_math_src = read_src("Shared/Utilities/PerceptionMath.lua")
 stalker_service_src = read_src("Server/StalkerService.lua")
 encounter_service_src = read_src("Server/EncounterService.lua")
 horror_client_src = read_src("HorrorClient.client.lua")
+recipe_defs_src = read_src("Shared/Config/RecipeDefinitions.lua")
+building_defs_src = read_src("Shared/Config/BuildingDefinitions.lua")
+crafting_math_src = read_src("Shared/Utilities/CraftingMath.lua")
+crafting_service_src = read_src("Server/CraftingService.lua")
+building_service_src = read_src("Server/BuildingService.lua")
+build_client_src = read_src("BuildClient.client.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -133,7 +139,9 @@ shared_children = folder_item(
     "RBX21",
     "Config",
     script_item("RBX22", "ModuleScript", "RunConfig", run_config_src)
-    + script_item("RBX53", "ModuleScript", "ItemDefinitions", item_defs_src),
+    + script_item("RBX53", "ModuleScript", "ItemDefinitions", item_defs_src)
+    + script_item("RBX77", "ModuleScript", "RecipeDefinitions", recipe_defs_src)
+    + script_item("RBX78", "ModuleScript", "BuildingDefinitions", building_defs_src),
 ) + folder_item(
     "RBX23",
     "Utilities",
@@ -145,7 +153,8 @@ shared_children = folder_item(
     + script_item("RBX54", "ModuleScript", "InventoryMath", inventory_math_src)
     + script_item("RBX62", "ModuleScript", "CampfireMath", campfire_math_src)
     + script_item("RBX69", "ModuleScript", "CombatMath", combat_math_src)
-    + script_item("RBX73", "ModuleScript", "PerceptionMath", perception_math_src),
+    + script_item("RBX73", "ModuleScript", "PerceptionMath", perception_math_src)
+    + script_item("RBX79", "ModuleScript", "CraftingMath", crafting_math_src),
 )
 
 replicated_storage_children = (
@@ -161,7 +170,9 @@ replicated_storage_children = (
         + plain_item("RBX65", "RemoteEvent", "HarvestNode")
         + plain_item("RBX66", "RemoteEvent", "AddCampfireFuel")
         + plain_item("RBX67", "RemoteEvent", "UpgradeCampfire")
-        + plain_item("RBX72", "RemoteEvent", "Attack"),
+        + plain_item("RBX72", "RemoteEvent", "Attack")
+        + plain_item("RBX82", "RemoteEvent", "CraftItem")
+        + plain_item("RBX83", "RemoteEvent", "PlaceStructure"),
     )
     + folder_item("RBX29", "DevSettings", "")
 )
@@ -181,7 +192,9 @@ server_script_children = folder_item(
     + script_item("RBX70", "ModuleScript", "AnimalService", animal_service_src)
     + script_item("RBX71", "ModuleScript", "CombatService", combat_service_src)
     + script_item("RBX74", "ModuleScript", "StalkerService", stalker_service_src)
-    + script_item("RBX75", "ModuleScript", "EncounterService", encounter_service_src),
+    + script_item("RBX75", "ModuleScript", "EncounterService", encounter_service_src)
+    + script_item("RBX80", "ModuleScript", "CraftingService", crafting_service_src)
+    + script_item("RBX81", "ModuleScript", "BuildingService", building_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
@@ -243,6 +256,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">HorrorClient</string>
 					<ProtectedString name="Source"><![CDATA[{horror_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX84">
+				<Properties>
+					<string name="Name">BuildClient</string>
+					<ProtectedString name="Source"><![CDATA[{build_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>

@@ -85,6 +85,8 @@ RunConfig.Remotes = {
 	AddCampfireFuel = "AddCampfireFuel", -- client -> server, ()
 	UpgradeCampfire = "UpgradeCampfire", -- client -> server, ()
 	Attack = "Attack", -- client -> server, () melee swing request
+	CraftItem = "CraftItem", -- client -> server, (recipeId)
+	PlaceStructure = "PlaceStructure", -- client -> server, (structureId, Vector3, yawDegrees)
 	-- Minimum seconds between accepted MovementState updates per player.
 	-- State changes are rare (a few per second at most); anything faster
 	-- is spam. Server enforces it; see MovementStateService.
@@ -350,6 +352,54 @@ local ItemDefinitions = {
 		Range = 5.5,
 		Rgb = { 150, 150, 155 },
 	},
+	torch = {
+		Id = "torch",
+		Name = "Torch",
+		Category = "Utility",
+		StackLimit = 5,
+		FoodValue = 0,
+		FuelValue = 6,
+		Rgb = { 160, 100, 50 },
+	},
+	bandage = {
+		Id = "bandage",
+		Name = "Bandage",
+		Category = "Consumable",
+		StackLimit = 5,
+		FoodValue = 0,
+		FuelValue = 0,
+		HealValue = 35,
+		Rgb = { 220, 210, 190 },
+	},
+	spear = {
+		Id = "spear",
+		Name = "Spear",
+		Category = "Weapon",
+		StackLimit = 1,
+		FoodValue = 0,
+		FuelValue = 0,
+		Damage = 16,
+		Range = 6,
+		Rgb = { 130, 95, 55 },
+	},
+	bow = {
+		Id = "bow",
+		Name = "Bow",
+		Category = "Weapon",
+		StackLimit = 1,
+		FoodValue = 0,
+		FuelValue = 0,
+		Rgb = { 120, 85, 45 },
+	},
+	cooked_meat = {
+		Id = "cooked_meat",
+		Name = "Cooked Meat",
+		Category = "Food",
+		StackLimit = 10,
+		FoodValue = 25,
+		FuelValue = 0,
+		Rgb = { 165, 95, 65 },
+	},
 	raw_meat = {
 		Id = "raw_meat",
 		Name = "Raw Meat",
@@ -362,6 +412,157 @@ local ItemDefinitions = {
 }
 
 return ItemDefinitions
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX77">
+				<Properties>
+					<string name="Name">RecipeDefinitions</string>
+					<ProtectedString name="Source"><![CDATA[-- RecipeDefinitions: data-driven crafting recipes (Phase 9, plan §9.1).
+-- Tier gates: 1 = lit campfire, 2 = crafting bench, 3 = cooking
+-- station. Costs reference ItemDefinitions ids; Result is granted by
+-- CraftingService after affordability + capacity checks. Tiers 4–5
+-- from the plan arrive with their structures/content in later phases.
+
+local RecipeDefinitions = {
+	axe = {
+		Id = "axe",
+		Name = "Stone Axe",
+		Tier = 1,
+		Cost = {
+			{ Id = "wood", Count = 2 },
+			{ Id = "stone", Count = 1 },
+			{ Id = "stick", Count = 2 },
+		},
+		Result = { Id = "axe", Count = 1 },
+	},
+	torch = {
+		Id = "torch",
+		Name = "Torch",
+		Tier = 1,
+		Cost = {
+			{ Id = "stick", Count = 2 },
+		},
+		Result = { Id = "torch", Count = 1 },
+	},
+	bandage = {
+		Id = "bandage",
+		Name = "Berry Bandage",
+		Tier = 1,
+		Cost = {
+			{ Id = "berry", Count = 2 },
+		},
+		Result = { Id = "bandage", Count = 1 },
+	},
+	spear = {
+		Id = "spear",
+		Name = "Spear",
+		Tier = 2,
+		Cost = {
+			{ Id = "wood", Count = 3 },
+			{ Id = "stone", Count = 1 },
+			{ Id = "stick", Count = 2 },
+		},
+		Result = { Id = "spear", Count = 1 },
+	},
+	bow = {
+		Id = "bow",
+		Name = "Bow",
+		Tier = 2,
+		Cost = {
+			{ Id = "wood", Count = 4 },
+			{ Id = "stick", Count = 6 },
+		},
+		Result = { Id = "bow", Count = 1 },
+	},
+	cooked_meat = {
+		Id = "cooked_meat",
+		Name = "Cooked Meat",
+		Tier = 3,
+		Cost = {
+			{ Id = "raw_meat", Count = 1 },
+		},
+		Result = { Id = "cooked_meat", Count = 1 },
+	},
+}
+
+return RecipeDefinitions
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX78">
+				<Properties>
+					<string name="Name">BuildingDefinitions</string>
+					<ProtectedString name="Source"><![CDATA[-- BuildingDefinitions: placeable structures (Phase 9, plan §9.2).
+-- Cost entries reference ItemDefinitions ids and are deducted by
+-- BuildingService after validation; dismantling refunds the same cost.
+-- Size is the footprint/full size in studs (X width, Y height, Z depth).
+-- Rgb tints the main material. Order is the BuildClient cycle order.
+
+local BuildingDefinitions = {
+	Order = {
+		"wooden_wall",
+		"fence",
+		"bed",
+		"storage_box",
+		"farm_plot",
+		"crafting_bench",
+		"cooking_station",
+	},
+	Definitions = {
+		wooden_wall = {
+			Id = "wooden_wall",
+			Name = "Wooden Wall",
+			Size = { 8, 6, 0.6 },
+			Cost = { { Id = "wood", Count = 5 } },
+			Rgb = { 120, 80, 45 },
+		},
+		fence = {
+			Id = "fence",
+			Name = "Fence",
+			Size = { 8, 3, 0.6 },
+			Cost = { { Id = "wood", Count = 2 } },
+			Rgb = { 110, 76, 42 },
+		},
+		bed = {
+			Id = "bed",
+			Name = "Bed",
+			Size = { 6, 2.5, 10 },
+			Cost = { { Id = "wood", Count = 8 }, { Id = "stick", Count = 4 } },
+			Rgb = { 140, 100, 64 },
+		},
+		storage_box = {
+			Id = "storage_box",
+			Name = "Storage Box",
+			Size = { 3.5, 3, 3.5 },
+			Cost = { { Id = "wood", Count = 6 } },
+			Rgb = { 130, 92, 52 },
+		},
+		farm_plot = {
+			Id = "farm_plot",
+			Name = "Farm Plot",
+			Size = { 6, 1, 6 },
+			Cost = { { Id = "wood", Count = 4 }, { Id = "stick", Count = 4 } },
+			Rgb = { 96, 70, 44 },
+		},
+		crafting_bench = {
+			Id = "crafting_bench",
+			Name = "Crafting Bench",
+			Size = { 5, 3, 3 },
+			Cost = { { Id = "wood", Count = 10 }, { Id = "stick", Count = 4 } },
+			Rgb = { 125, 88, 50 },
+		},
+		cooking_station = {
+			Id = "cooking_station",
+			Name = "Cooking Station",
+			Size = { 4, 3.5, 4 },
+			Cost = { { Id = "wood", Count = 10 }, { Id = "stone", Count = 15 } },
+			Rgb = { 112, 112, 118 },
+		},
+	},
+}
+
+return BuildingDefinitions
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -1114,6 +1315,49 @@ return PerceptionMath
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX79">
+				<Properties>
+					<string name="Name">CraftingMath</string>
+					<ProtectedString name="Source"><![CDATA[-- CraftingMath: pure crafting gate logic (Phase 9).
+-- Station tier: 1 = lit campfire, 2 = crafting bench, 3 = cooking
+-- station. Affordability reuses the same counts/cost shape as
+-- CampfireMath.canAfford; this module adds the tier gate.
+
+local CraftingMath = {}
+
+function CraftingMath.maxStationTier(nearLitCampfire, nearBench, nearCookingStation)
+	if nearCookingStation then
+		return 3
+	end
+	if nearBench then
+		return 2
+	end
+	if nearLitCampfire then
+		return 1
+	end
+	return 0
+end
+
+-- Returns true, "ok" | false, reason string ("station" | "materials").
+function CraftingMath.canCraft(recipe, stationTier, counts)
+	if not recipe then
+		return false, "unknown"
+	end
+	if stationTier < recipe.Tier then
+		return false, "station"
+	end
+	for _, entry in ipairs(recipe.Cost) do
+		if (counts[entry.Id] or 0) < entry.Count then
+			return false, "materials"
+		end
+	end
+	return true, "ok"
+end
+
+return CraftingMath
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 		</Item>
 		<Item class="Folder" referent="RBX26">
@@ -1163,6 +1407,16 @@ return PerceptionMath
 			<Item class="RemoteEvent" referent="RBX72">
 				<Properties>
 					<string name="Name">Attack</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX82">
+				<Properties>
+					<string name="Name">CraftItem</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX83">
+				<Properties>
+					<string name="Name">PlaceStructure</string>
 				</Properties>
 			</Item>
 		</Item>
@@ -2230,6 +2484,35 @@ function SurvivalService.AddHunger(player, amount)
 	return st.hunger
 end
 
+-- Restores health (bandages, rest). Downed players cannot heal themselves.
+function SurvivalService.Heal(player, amount)
+	local st = stats[player]
+	local validated = Validate.number(amount, 0, 1000)
+	if not st or not validated or st.downed then
+		return false
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return false
+	end
+	humanoid.Health = SurvivalMath.clamp(humanoid.Health + validated, 0, S.MaxHealth)
+	publish(player, st)
+	return true
+end
+
+-- Full stamina restore (bed rest). Returns false while downed.
+function SurvivalService.Rest(player)
+	local st = stats[player]
+	if not st or st.downed then
+		return false
+	end
+	st.stamina = S.MaxStamina
+	st.exhausted = false
+	publish(player, st)
+	return true
+end
+
 -- Spends stamina for actions (attacks). False when exhausted/insufficient.
 function SurvivalService.SpendStamina(player, amount)
 	local st = stats[player]
@@ -2490,6 +2773,30 @@ local function rateLimited(player)
 	return false
 end
 
+-- Torch light: a PointLight on the character while a torch is the
+-- selected hotbar item (Phase 9). Managed server-side on selection.
+local function applyTorchLight(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local existing = root:FindFirstChild("TorchLight")
+	local state = inventories[player]
+	local slot = state and state.Inv.Slots[state.Selected] or nil
+	local wantTorch = slot ~= nil and slot.Id == "torch"
+	if existing and not wantTorch then
+		existing:Destroy()
+	elseif wantTorch and not existing then
+		local light = Instance.new("PointLight")
+		light.Name = "TorchLight"
+		light.Color = Color3.fromRGB(255, 170, 80)
+		light.Brightness = 1.4
+		light.Range = 20
+		light.Parent = root
+	end
+end
+
 local function publish(player)
 	local state = inventories[player]
 	if not state then
@@ -2521,6 +2828,9 @@ function InventoryService.Init(remotes)
 			Selected = 1,
 		}
 		publish(player)
+		player.CharacterAdded:Connect(function()
+			applyTorchLight(player)
+		end)
 	end
 
 	for _, player in ipairs(Players:GetPlayers()) do
@@ -2581,11 +2891,18 @@ function InventoryService.Init(remotes)
 			return
 		end
 		local def = ItemDefinitions[slot.Id]
-		if not def or not def.FoodValue or def.FoodValue <= 0 then
+		if not def then
 			return
 		end
-		local newHunger = SurvivalService.AddHunger(player, def.FoodValue)
-		if newHunger == nil then
+		if def.HealValue and def.HealValue > 0 then
+			if not SurvivalService.Heal(player, def.HealValue) then
+				return
+			end
+		elseif def.FoodValue and def.FoodValue > 0 then
+			if SurvivalService.AddHunger(player, def.FoodValue) == nil then
+				return
+			end
+		else
 			return
 		end
 		InventoryMath.removeFromSlot(state.Inv, index, 1)
@@ -2603,6 +2920,7 @@ function InventoryService.Init(remotes)
 		end
 		state.Selected = index
 		publish(player)
+		applyTorchLight(player)
 	end)
 end
 
@@ -3379,7 +3697,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
-local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local WorldGen = require(Shared:WaitForChild("Utilities"):WaitForChild("WorldGen"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
 local InteractionService = require(script.Parent:WaitForChild("InteractionService"))
@@ -4347,6 +4664,533 @@ return EncounterService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX80">
+				<Properties>
+					<string name="Name">CraftingService</string>
+					<ProtectedString name="Source"><![CDATA[-- CraftingService (server, Phase 9): tier-gated crafting.
+-- Clients request a recipe by id (CraftItem remote); the server
+-- validates the recipe, the player's station tier (lit campfire = 1,
+-- crafting bench nearby = 2, cooking station nearby = 3), material
+-- affordability, and result capacity, then deducts and grants
+-- atomically. No yields between checks, so spam cannot dupe crafts.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RecipeDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("RecipeDefinitions"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+local CraftingMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CraftingMath"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+local CampfireService = require(script.Parent:WaitForChild("CampfireService"))
+local BuildingService = require(script.Parent:WaitForChild("BuildingService"))
+
+local CraftingService = {}
+local lastCraftAt = {} -- [Player] = os.clock()
+
+local function stationTierFor(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return 0
+	end
+	local nearCooking, nearBench = BuildingService.StationTierAt(root.Position)
+	local nearFire = CampfireService.IsProtected(root.Position)
+	return CraftingMath.maxStationTier(nearFire, nearBench, nearCooking)
+end
+
+local function attemptCraft(player, rawRecipeId)
+	if player:GetAttribute("Downed") == true then
+		return false
+	end
+	local now = os.clock()
+	local last = lastCraftAt[player]
+	if last and (now - last) < 0.25 then
+		return false
+	end
+	local recipeId = Validate.string(rawRecipeId, 32)
+	local recipe = recipeId and RecipeDefinitions[recipeId] or nil
+	if not recipe then
+		return false
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return false
+	end
+	local counts = {}
+	for _, entry in ipairs(recipe.Cost) do
+		counts[entry.Id] = InventoryService.CountItem(player, entry.Id)
+	end
+	local tier = stationTierFor(player)
+	local ok = CraftingMath.canCraft(recipe, tier, counts)
+	if not ok then
+		return false
+	end
+	if not InventoryService.CanFit(player, recipe.Result.Id, recipe.Result.Count) then
+		return false
+	end
+	lastCraftAt[player] = now
+	for _, entry in ipairs(recipe.Cost) do
+		InventoryService.RemoveItemById(player, entry.Id, entry.Count)
+	end
+	return InventoryService.AddItemForPlayer(player, recipe.Result.Id, recipe.Result.Count)
+end
+
+function CraftingService.Init(craftRemote)
+	assert(craftRemote, "CraftItem remote required")
+	craftRemote.OnServerEvent:Connect(function(player, rawRecipeId)
+		attemptCraft(player, rawRecipeId)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		lastCraftAt[player] = nil
+	end)
+end
+
+CraftingService.AttemptCraft = attemptCraft
+CraftingService.StationTierFor = stationTierFor
+
+return CraftingService
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX81">
+				<Properties>
+					<string name="Name">BuildingService</string>
+					<ProtectedString name="Source"><![CDATA[-- BuildingService (server, Phase 9): base building.
+-- Clients preview placement locally (BuildClient) and request final
+-- placement (PlaceStructure remote). The server validates everything:
+-- alive/not-downed, rate limit, known structure id, finite position +
+-- distance, real ground hit, overlap vs existing structures, campsite
+-- core protection, and resource affordability — then deducts costs and
+-- builds. Structures are co-op shared: beds (Rest), storage boxes
+-- (deposit/withdraw), farm plots (plant -> grow -> harvest), crafting
+-- stations (tier queries for CraftingService), and dismantling with
+-- full refunds, all through server-validated prompts.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local BuildingDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("BuildingDefinitions"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+local CampfireMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CampfireMath"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
+local CampfireService = require(script.Parent:WaitForChild("CampfireService"))
+
+local BuildingService = {}
+
+local structures = {} -- array of entries
+local structuresFolder = nil
+local lastPlaceAt = {}
+local FARM_GROW_SECONDS = 60
+
+local function makePart(parent, shape, size, cframe, color, material, rot)
+	local part = Instance.new("Part")
+	part.Shape = shape
+	part.Size = size
+	part.CFrame = rot and (cframe * rot) or cframe
+	part.Color = color
+	part.Material = material
+	part.Anchored = true
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = parent
+	return part
+end
+
+local function structureBuilders()
+	local wood = Color3.fromRGB(125, 88, 50)
+	local darkWood = Color3.fromRGB(84, 55, 28)
+	local stone = Color3.fromRGB(112, 112, 118)
+	return {
+		wooden_wall = function(model, base, def)
+			local color = Color3.fromRGB(def.Rgb[1], def.Rgb[2], def.Rgb[3])
+			local main = makePart(model, Enum.PartType.Block, Vector3.new(8, 6, 0.6), base * CFrame.new(0, 3, 0), color, Enum.Material.WoodPlanks)
+			for _, sx in ipairs({ -3.6, 0, 3.6 }) do
+				makePart(model, Enum.PartType.Block, Vector3.new(0.6, 6.4, 0.9), base * CFrame.new(sx, 3.2, 0), darkWood, Enum.Material.Wood)
+			end
+			return main
+		end,
+		fence = function(model, base, def)
+			local color = Color3.fromRGB(def.Rgb[1], def.Rgb[2], def.Rgb[3])
+			local main = makePart(model, Enum.PartType.Block, Vector3.new(8, 0.4, 0.3), base * CFrame.new(0, 2.2, 0), color, Enum.Material.Wood)
+			makePart(model, Enum.PartType.Block, Vector3.new(8, 0.4, 0.3), base * CFrame.new(0, 1.1, 0), color, Enum.Material.Wood)
+			for _, sx in ipairs({ -3.6, -1.2, 1.2, 3.6 }) do
+				makePart(model, Enum.PartType.Block, Vector3.new(0.5, 3, 0.5), base * CFrame.new(sx, 1.5, 0), darkWood, Enum.Material.Wood)
+			end
+			return main
+		end,
+		bed = function(model, base, def)
+			local main = makePart(model, Enum.PartType.Block, Vector3.new(6, 1, 10), base * CFrame.new(0, 0.5, 0), wood, Enum.Material.Wood)
+			makePart(model, Enum.PartType.Block, Vector3.new(5.4, 0.8, 9.2), base * CFrame.new(0, 1.3, 0), Color3.fromRGB(220, 205, 180), Enum.Material.Fabric)
+			makePart(model, Enum.PartType.Block, Vector3.new(5.4, 0.35, 5), base * CFrame.new(0, 1.65, 1.8), Color3.fromRGB(150, 70, 60), Enum.Material.Fabric)
+			makePart(model, Enum.PartType.Block, Vector3.new(3.4, 0.7, 1.8), base * CFrame.new(0, 1.7, -3.6), Color3.fromRGB(240, 238, 230), Enum.Material.Fabric)
+			return main
+		end,
+		storage_box = function(model, base, def)
+			local main = makePart(model, Enum.PartType.Block, Vector3.new(3.5, 3, 3.5), base * CFrame.new(0, 1.5, 0), wood, Enum.Material.WoodPlanks)
+			makePart(model, Enum.PartType.Block, Vector3.new(3.9, 0.4, 3.9), base * CFrame.new(0, 3.2, 0), darkWood, Enum.Material.Wood)
+			makePart(model, Enum.PartType.Block, Vector3.new(3.6, 0.35, 3.6), base * CFrame.new(0, 2.2, 0), stone, Enum.Material.Metal)
+			return main
+		end,
+		farm_plot = function(model, base, def)
+			local main = makePart(model, Enum.PartType.Block, Vector3.new(6, 0.8, 6), base * CFrame.new(0, 0.4, 0), Color3.fromRGB(96, 70, 44), Enum.Material.Mud)
+			for row = -1, 1 do
+				makePart(model, Enum.PartType.Block, Vector3.new(5.6, 0.35, 1.2), base * CFrame.new(0, 0.9, row * 1.8), Color3.fromRGB(110, 82, 52), Enum.Material.Mud)
+			end
+			for i = 1, 9 do
+				local crop = makePart(model, Enum.PartType.Ball, Vector3.new(0.7, 0.9, 0.7),
+					base * CFrame.new(-2 + (i % 3) * 2, 1.4, -2 + math.floor((i - 1) / 3) * 2),
+					Color3.fromRGB(80, 150, 70), Enum.Material.LeafyGrass)
+				crop.Name = "Crop"
+				crop.Transparency = 1
+				crop.CanCollide = false
+			end
+			return main
+		end,
+		crafting_bench = function(model, base, def)
+			local main = makePart(model, Enum.PartType.Block, Vector3.new(5, 0.5, 3), base * CFrame.new(0, 2.2, 0), wood, Enum.Material.WoodPlanks)
+			for _, sx in ipairs({ -2.1, 2.1 }) do
+				for _, sz in ipairs({ -1.1, 1.1 }) do
+					makePart(model, Enum.PartType.Block, Vector3.new(0.5, 2.2, 0.5), base * CFrame.new(sx, 1.1, sz), darkWood, Enum.Material.Wood)
+				end
+			end
+			makePart(model, Enum.PartType.Block, Vector3.new(1.2, 0.7, 0.8), base * CFrame.new(-1.2, 2.85, 0.4), stone, Enum.Material.Metal)
+			makePart(model, Enum.PartType.Cylinder, Vector3.new(1.8, 0.3, 0.3), base * CFrame.new(1.1, 2.7, -0.5), darkWood, Enum.Material.Wood, CFrame.Angles(0, 0, math.rad(90)))
+			return main
+		end,
+		cooking_station = function(model, base, def)
+			local main = makePart(model, Enum.PartType.Cylinder, Vector3.new(2, 4, 4), base * CFrame.new(0, 1, 0), stone, Enum.Material.Slate, CFrame.Angles(0, 0, math.rad(90)))
+			makePart(model, Enum.PartType.Cylinder, Vector3.new(1.2, 1.6, 1.6), base * CFrame.new(0, 2.8, 0), Color3.fromRGB(60, 58, 62), Enum.Material.Metal, CFrame.Angles(0, 0, math.rad(90)))
+			makePart(model, Enum.PartType.Block, Vector3.new(0.4, 1.6, 0.4), base * CFrame.new(0, 3.9, 0), stone, Enum.Material.Slate)
+			return main
+		end,
+	}
+end
+
+local function ensureFolder()
+	if structuresFolder and structuresFolder.Parent then
+		return structuresFolder
+	end
+	local generated = workspace:FindFirstChild("GeneratedWorld")
+	local folder = Instance.new("Folder")
+	folder.Name = "Structures"
+	folder.Parent = generated or workspace
+	structuresFolder = folder
+	return folder
+end
+
+local function inRange(player, entry, maxDistance)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or player:GetAttribute("Downed") == true or not root then
+		return false
+	end
+	local flatPlayer = Vector3.new(root.Position.X, 0, root.Position.Z)
+	local flatEntry = Vector3.new(entry.pos.X, 0, entry.pos.Z)
+	return (flatPlayer - flatEntry).Magnitude <= (maxDistance or 14)
+end
+
+local function refreshFarmPrompts(entry)
+	if entry.plantPrompt then
+		entry.plantPrompt.Enabled = not entry.farm.planted
+	end
+	if entry.harvestPrompt then
+		entry.harvestPrompt.Enabled = entry.farm.planted and entry.farm.ready
+	end
+end
+
+local function setCropsVisible(entry, visible)
+	for _, descendant in ipairs(entry.model:GetDescendants()) do
+		if descendant:IsA("BasePart") and descendant.Name == "Crop" then
+			descendant.Transparency = visible and 0 or 1
+		end
+	end
+end
+
+local function addPrompt(entry, name, actionText, objectText, holdSeconds, handler)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = name
+	prompt.ActionText = actionText
+	prompt.ObjectText = objectText
+	prompt.MaxActivationDistance = 12
+	prompt.HoldDuration = holdSeconds
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = entry.rootPart
+	prompt.Triggered:Connect(function(player)
+		handler(player)
+	end)
+	return prompt
+end
+
+local function registerPrompts(entry)
+	local def = entry.def
+	if def.Id == "bed" then
+		addPrompt(entry, "RestPrompt", "Rest", def.Name, 1, function(player)
+			if inRange(player, entry, 10) then
+				SurvivalService.Rest(player)
+				SurvivalService.Heal(player, 10)
+			end
+		end)
+	elseif def.Id == "storage_box" then
+		addPrompt(entry, "DepositPrompt", "Deposit Selected", def.Name, 0.2, function(player)
+			if not inRange(player, entry) then
+				return
+			end
+			local inv = InventoryService.GetInventory(player)
+			local slot = inv and inv.Slots[InventoryService.GetSelected(player)]
+			if slot and InventoryService.RemoveItemById(player, slot.Id, 1) >= 1 then
+				entry.storage[slot.Id] = (entry.storage[slot.Id] or 0) + 1
+				entry.model:SetAttribute("StoredCount", entry.storage[slot.Id])
+			end
+		end)
+		addPrompt(entry, "WithdrawPrompt", "Withdraw", def.Name, 0.2, function(player)
+			if not inRange(player, entry) then
+				return
+			end
+			for _, itemId in ipairs({ "wood", "stone", "stick", "berry", "raw_meat", "cooked_meat", "club", "axe", "spear", "torch", "bandage" }) do
+				if (entry.storage[itemId] or 0) >= 1 and InventoryService.CanFit(player, itemId, 1) then
+					if InventoryService.AddItemForPlayer(player, itemId, 1) then
+						entry.storage[itemId] -= 1
+					end
+					break
+				end
+			end
+		end)
+	elseif def.Id == "farm_plot" then
+		entry.plantPrompt = addPrompt(entry, "PlantPrompt", "Plant Berries", def.Name, 0.5, function(player)
+			if not inRange(player, entry) or entry.farm.planted then
+				return
+			end
+			if InventoryService.RemoveItemById(player, "berry", 1) >= 1 then
+				entry.farm.planted = true
+				entry.farm.ready = false
+				entry.farm.plantedAt = os.clock()
+				setCropsVisible(entry, true)
+				entry.model:SetAttribute("CropReady", false)
+				refreshFarmPrompts(entry)
+			end
+		end)
+		entry.harvestPrompt = addPrompt(entry, "HarvestPrompt", "Harvest", def.Name, 0.5, function(player)
+			if not inRange(player, entry) or not entry.farm.ready then
+				return
+			end
+			if InventoryService.CanFit(player, "berry", 3) and InventoryService.AddItemForPlayer(player, "berry", 3) then
+				entry.farm.planted = false
+				entry.farm.ready = false
+				setCropsVisible(entry, false)
+				entry.model:SetAttribute("CropReady", false)
+				refreshFarmPrompts(entry)
+			end
+		end)
+		refreshFarmPrompts(entry)
+	end
+
+	addPrompt(entry, "RemovePrompt", "Dismantle (refund)", def.Name, 0.5, function(player)
+		BuildingService.AttemptRemove(player, entry.model)
+	end)
+end
+
+local function buildStructure(entry)
+	local def = entry.def
+	local model = Instance.new("Model")
+	model.Name = def.Id
+	local base = CFrame.new(entry.pos) * CFrame.Angles(0, math.rad(entry.yawDegrees), 0)
+	local builders = structureBuilders()
+	local builder = builders[def.Id]
+	local main = builder(model, base, def)
+	model.WorldPivot = main.CFrame
+	model:SetAttribute("StructureId", def.Id)
+	model.Parent = ensureFolder()
+	entry.model = model
+	entry.rootPart = main
+	registerPrompts(entry)
+	return model
+end
+
+local function groundHitAt(position)
+	local generated = workspace:FindFirstChild("GeneratedWorld")
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local excluded = { ensureFolder() }
+	if generated then
+		table.insert(excluded, generated.Vegetation or generated)
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Character then
+			table.insert(excluded, player.Character)
+		end
+	end
+	params.FilterDescendantsInstances = excluded
+	return workspace:Raycast(position + Vector3.new(0, 30, 0), Vector3.new(0, -60, 0), params)
+end
+
+local function attemptPlace(player, rawId, rawPosition, rawYaw)
+	if player:GetAttribute("Downed") == true then
+		return false
+	end
+	local now = os.clock()
+	local last = lastPlaceAt[player]
+	if last and (now - last) < 0.4 then
+		return false
+	end
+	local id = Validate.string(rawId, 32)
+	local def = id and BuildingDefinitions.Definitions[id] or nil
+	if not def then
+		return false
+	end
+	if typeof(rawPosition) ~= "Vector3" then
+		return false
+	end
+	local yaw = Validate.number(rawYaw, -720, 720)
+	if not yaw then
+		return false
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or not root then
+		return false
+	end
+	if (root.Position - rawPosition).Magnitude > 16 then
+		return false
+	end
+	local hit = groundHitAt(rawPosition)
+	if not hit then
+		return false
+	end
+	local finalPos = Vector3.new(rawPosition.X, hit.Position.Y, rawPosition.Z)
+	-- Protect the campsite core and the campfire pit.
+	if Vector3.new(finalPos.X, 0, finalPos.Z).Magnitude < 7 then
+		return false
+	end
+	local pitPos = CampfireService.GetPitPosition()
+	if pitPos and (Vector3.new(finalPos.X, 0, finalPos.Z) - Vector3.new(pitPos.X, 0, pitPos.Z)).Magnitude < 6 then
+		return false
+	end
+	-- Overlap vs existing structures.
+	local radius = math.max(def.Size[1], def.Size[3]) / 2
+	for _, entry in ipairs(structures) do
+		local otherRadius = math.max(entry.def.Size[1], entry.def.Size[3]) / 2
+		local dist = (Vector3.new(finalPos.X, 0, finalPos.Z) - Vector3.new(entry.pos.X, 0, entry.pos.Z)).Magnitude
+		if dist < radius + otherRadius + 0.5 then
+			return false
+		end
+	end
+	-- Affordability.
+	local counts = {}
+	for _, costEntry in ipairs(def.Cost) do
+		counts[costEntry.Id] = InventoryService.CountItem(player, costEntry.Id)
+	end
+	if not CampfireMath.canAfford(counts, def.Cost) then
+		return false
+	end
+	lastPlaceAt[player] = now
+	for _, costEntry in ipairs(def.Cost) do
+		InventoryService.RemoveItemById(player, costEntry.Id, costEntry.Count)
+	end
+	local entry = {
+		def = def,
+		pos = finalPos,
+		yawDegrees = yaw,
+		model = nil,
+		rootPart = nil,
+		storage = def.Id == "storage_box" and {} or nil,
+		farm = def.Id == "farm_plot" and { planted = false, ready = false, plantedAt = 0 } or nil,
+		plantPrompt = nil,
+		harvestPrompt = nil,
+	}
+	buildStructure(entry)
+	table.insert(structures, entry)
+	return true
+end
+
+local function attemptRemove(player, model)
+	local entry = nil
+	for _, candidate in ipairs(structures) do
+		if candidate.model == model then
+			entry = candidate
+			break
+		end
+	end
+	if not entry or not inRange(player, entry) then
+		return false
+	end
+	-- Capacity pre-check for the full refund.
+	for _, costEntry in ipairs(entry.def.Cost) do
+		if not InventoryService.CanFit(player, costEntry.Id, costEntry.Count) then
+			return false
+		end
+	end
+	for _, costEntry in ipairs(entry.def.Cost) do
+		InventoryService.AddItemForPlayer(player, costEntry.Id, costEntry.Count)
+	end
+	for i, candidate in ipairs(structures) do
+		if candidate == entry then
+			table.remove(structures, i)
+			break
+		end
+	end
+	model:Destroy()
+	return true
+end
+
+function BuildingService.Init(placeRemote)
+	if placeRemote then
+		placeRemote.OnServerEvent:Connect(function(player, rawId, rawPosition, rawYaw)
+			attemptPlace(player, rawId, rawPosition, rawYaw)
+		end)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		lastPlaceAt[player] = nil
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			for _, entry in ipairs(structures) do
+				if entry.farm and entry.farm.planted and not entry.farm.ready
+					and (os.clock() - entry.farm.plantedAt) >= FARM_GROW_SECONDS then
+					entry.farm.ready = true
+					entry.model:SetAttribute("CropReady", true)
+					refreshFarmPrompts(entry)
+				end
+			end
+		end
+	end)
+end
+
+-- Station proximity for CraftingService: returns (nearCooking, nearBench).
+function BuildingService.StationTierAt(position)
+	local nearCooking = false
+	local nearBench = false
+	for _, entry in ipairs(structures) do
+		local dist = (Vector3.new(position.X, 0, position.Z) - Vector3.new(entry.pos.X, 0, entry.pos.Z)).Magnitude
+		if dist <= 10 then
+			if entry.def.Id == "cooking_station" then
+				nearCooking = true
+			elseif entry.def.Id == "crafting_bench" then
+				nearBench = true
+			end
+		end
+	end
+	return nearCooking, nearBench
+end
+
+function BuildingService.GetStructureCount()
+	return #structures
+end
+
+BuildingService.AttemptPlace = attemptPlace
+BuildingService.AttemptRemove = attemptRemove
+
+return BuildingService
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 			<Item class="Script" referent="RBX34">
 				<Properties>
@@ -4390,6 +5234,8 @@ local harvestRemote = ensureRemote(RunConfig.Remotes.HarvestNode)
 local fuelRemote = ensureRemote(RunConfig.Remotes.AddCampfireFuel)
 local upgradeRemote = ensureRemote(RunConfig.Remotes.UpgradeCampfire)
 local attackRemote = ensureRemote(RunConfig.Remotes.Attack)
+local craftRemote = ensureRemote(RunConfig.Remotes.CraftItem)
+local placeRemote = ensureRemote(RunConfig.Remotes.PlaceStructure)
 
 local Services = ServerScriptService:WaitForChild("Services")
 local MovementStateService = require(Services:WaitForChild("MovementStateService"))
@@ -4405,6 +5251,8 @@ local AnimalService = require(Services:WaitForChild("AnimalService"))
 local CombatService = require(Services:WaitForChild("CombatService"))
 local StalkerService = require(Services:WaitForChild("StalkerService"))
 local EncounterService = require(Services:WaitForChild("EncounterService"))
+local CraftingService = require(Services:WaitForChild("CraftingService"))
+local BuildingService = require(Services:WaitForChild("BuildingService"))
 
 MovementStateService.Init(movementRemote)
 InventoryService.Init({
@@ -4423,8 +5271,10 @@ AnimalService.Init()
 CombatService.Init(attackRemote)
 StalkerService.Init()
 EncounterService.Init()
+CraftingService.Init(craftRemote)
+BuildingService.Init(placeRemote)
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService)")
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -5059,6 +5909,9 @@ end
 -- server validates cooldown/stamina/weapon/range/line-of-sight.
 local attackRemote = nil
 local function tryAttack()
+	if player:GetAttribute("BuildMode") == true then
+		return
+	end
 	task.spawn(function()
 		local ok = pcall(function()
 			if not attackRemote then
@@ -5554,7 +6407,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		selectRemote:FireServer(slotPick)
 		refreshFromAttributes()
 	elseif input.KeyCode == Enum.KeyCode.F then
-		useRemote:FireServer(selected)
+		if player:GetAttribute("BuildMode") ~= true then
+			useRemote:FireServer(selected)
+		end
 	elseif input.KeyCode == Enum.KeyCode.G then
 		dropRemote:FireServer(selected, 1)
 	elseif input.KeyCode == Enum.KeyCode.Tab then
@@ -5694,6 +6549,154 @@ RunService.RenderStepped:Connect(function()
 	end
 	cue.Visible = os.clock() < cueUntil
 end)
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX84">
+				<Properties>
+					<string name="Name">BuildClient</string>
+					<ProtectedString name="Source"><![CDATA[-- BuildClient (client, Phase 9): placement preview + requests.
+-- B toggles build mode, [ / ] cycle structures, R rotates 45°, F places.
+-- The ghost part is client-local presentation only; BuildingService
+-- (server) revalidates position/cost/overlap on every placement.
+-- While build mode is on, the BuildMode player attribute tells
+-- InventoryClient/MovementClient to stand down from F-use and attacks.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local BuildingDefinitions = require(
+	Shared:WaitForChild("Config"):WaitForChild("BuildingDefinitions")
+)
+
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local placeRemote = remotes:WaitForChild("PlaceStructure")
+
+local buildMode = false
+local selectedIndex = 1
+local yawDegrees = 0
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BuildHUD"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local menu = Instance.new("TextLabel")
+menu.Name = "BuildMenu"
+menu.Parent = gui
+menu.Position = UDim2.new(0, 16, 0, 230)
+menu.Size = UDim2.new(0, 320, 0, 64)
+menu.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+menu.BackgroundTransparency = 0.15
+menu.BorderSizePixel = 0
+menu.Font = Enum.Font.Code
+menu.TextSize = 13
+menu.TextColor3 = Color3.fromRGB(225, 229, 238)
+menu.TextXAlignment = Enum.TextXAlignment.Left
+menu.TextYAlignment = Enum.TextYAlignment.Top
+menu.Visible = false
+local menuCorner = Instance.new("UICorner")
+menuCorner.CornerRadius = UDim.new(0, 10)
+menuCorner.Parent = menu
+
+local ghost = Instance.new("Part")
+ghost.Name = "BuildGhost"
+ghost.Anchored = true
+ghost.CanCollide = false
+ghost.CanQuery = false
+ghost.Transparency = 0.45
+ghost.Material = Enum.Material.Neon
+ghost.Color = Color3.fromRGB(90, 200, 255)
+ghost.Size = Vector3.new(8, 6, 0.6)
+ghost.Parent = workspace
+
+local function selectedDef()
+	local id = BuildingDefinitions.Order[selectedIndex]
+	return BuildingDefinitions.Definitions[id]
+end
+
+local function costText(def)
+	local parts = {}
+	for _, entry in ipairs(def.Cost) do
+		table.insert(parts, entry.Id .. " x" .. tostring(entry.Count))
+	end
+	return table.concat(parts, ", ")
+end
+
+local function refreshMenu()
+	local def = selectedDef()
+	menu.Text = "BUILD: " .. def.Name
+		.. "\nCost: " .. costText(def)
+		.. "\n[ ] select · R rotate · F place · B exit"
+	ghost.Size = Vector3.new(def.Size[1], def.Size[2], def.Size[3])
+end
+
+local function setBuildMode(enabled)
+	buildMode = enabled
+	menu.Visible = enabled
+	ghost.Transparency = enabled and 0.45 or 1
+	player:SetAttribute("BuildMode", enabled)
+	if enabled then
+		refreshMenu()
+	end
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.B then
+		setBuildMode(not buildMode)
+		return
+	end
+	if not buildMode then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.LeftBracket then
+		selectedIndex = ((selectedIndex - 2) % #BuildingDefinitions.Order) + 1
+		refreshMenu()
+	elseif input.KeyCode == Enum.KeyCode.RightBracket then
+		selectedIndex = (selectedIndex % #BuildingDefinitions.Order) + 1
+		refreshMenu()
+	elseif input.KeyCode == Enum.KeyCode.R then
+		yawDegrees = (yawDegrees + 45) % 360
+	elseif input.KeyCode == Enum.KeyCode.F then
+		local def = selectedDef()
+		local groundPos = Vector3.new(ghost.Position.X, ghost.Position.Y - def.Size[2] / 2, ghost.Position.Z)
+		placeRemote:FireServer(def.Id, groundPos, yawDegrees)
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if not buildMode then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local def = selectedDef()
+	local look = root.CFrame.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	if flatLook.Magnitude < 0.01 then
+		flatLook = Vector3.new(0, 0, -1)
+	end
+	local target = root.Position + flatLook.Unit * 8
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character, ghost }
+	local hit = workspace:Raycast(target + Vector3.new(0, 40, 0), Vector3.new(0, -80, 0), params)
+	if hit then
+		ghost.CFrame = CFrame.new(hit.Position + Vector3.new(0, def.Size[2] / 2, 0)) * CFrame.Angles(0, math.rad(yawDegrees), 0)
+	end
+end)
+
+setBuildMode(false)
 ]]></ProtectedString>
 				</Properties>
 			</Item>

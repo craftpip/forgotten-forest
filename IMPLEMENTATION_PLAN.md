@@ -66,10 +66,10 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] Stalker states Dormant/Roaming/Observing/Investigating/Stalking/Pursuing(+Attacking)/Searching/Repelled with campfire repulsion; `EncounterService` director pacing cues (text/vignette; audio Phase 20); later monsters deferred
 - [~] Live Studio verification: spawn/despawn/proximity verified; attack damage observed across encounters; campfire-repel + encounter-cue captures partial (fast-cycle timing) — recheck opportunistically in later phases
 
-## Phase 9 — Crafting + building
+## Phase 9 — Crafting + building (IMPLEMENTED 2026-12-16; live check next Play)
 
-- [ ] Data-driven recipes tiers 1–5, CraftingService validation (materials/station/unlocks/capacity)
-- [ ] BuildingService: preview/rotate/snap, server collision/distance/cost/health/repair/dismantle, campsite protection rules, build limit
+- [x] Data-driven recipes T1–T3 (T4/T5 content deferred), CraftingService validation (station tier/materials/capacity, atomic)
+- [x] BuildingService: client ghost preview/rotate, server validation (distance/ground/overlap/campsite+pit protection/affordability), dismantle full refunds, functional bed/storage/farm/stations. Structure health/repair, grid snapping, and a numeric build limit arrive with later balance/performance passes
 
 ## Phase 10 — Food, cooking, farming, fishing
 

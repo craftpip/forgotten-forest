@@ -13,7 +13,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
-local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local WorldGen = require(Shared:WaitForChild("Utilities"):WaitForChild("WorldGen"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
 local InteractionService = require(script.Parent:WaitForChild("InteractionService"))

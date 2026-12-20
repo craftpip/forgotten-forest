@@ -153,7 +153,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		selectRemote:FireServer(slotPick)
 		refreshFromAttributes()
 	elseif input.KeyCode == Enum.KeyCode.F then
-		useRemote:FireServer(selected)
+		if player:GetAttribute("BuildMode") ~= true then
+			useRemote:FireServer(selected)
+		end
 	elseif input.KeyCode == Enum.KeyCode.G then
 		dropRemote:FireServer(selected, 1)
 	elseif input.KeyCode == Enum.KeyCode.Tab then

@@ -36,6 +36,30 @@ local function rateLimited(player)
 	return false
 end
 
+-- Torch light: a PointLight on the character while a torch is the
+-- selected hotbar item (Phase 9). Managed server-side on selection.
+local function applyTorchLight(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local existing = root:FindFirstChild("TorchLight")
+	local state = inventories[player]
+	local slot = state and state.Inv.Slots[state.Selected] or nil
+	local wantTorch = slot ~= nil and slot.Id == "torch"
+	if existing and not wantTorch then
+		existing:Destroy()
+	elseif wantTorch and not existing then
+		local light = Instance.new("PointLight")
+		light.Name = "TorchLight"
+		light.Color = Color3.fromRGB(255, 170, 80)
+		light.Brightness = 1.4
+		light.Range = 20
+		light.Parent = root
+	end
+end
+
 local function publish(player)
 	local state = inventories[player]
 	if not state then
@@ -67,6 +91,9 @@ function InventoryService.Init(remotes)
 			Selected = 1,
 		}
 		publish(player)
+		player.CharacterAdded:Connect(function()
+			applyTorchLight(player)
+		end)
 	end
 
 	for _, player in ipairs(Players:GetPlayers()) do
@@ -127,11 +154,18 @@ function InventoryService.Init(remotes)
 			return
 		end
 		local def = ItemDefinitions[slot.Id]
-		if not def or not def.FoodValue or def.FoodValue <= 0 then
+		if not def then
 			return
 		end
-		local newHunger = SurvivalService.AddHunger(player, def.FoodValue)
-		if newHunger == nil then
+		if def.HealValue and def.HealValue > 0 then
+			if not SurvivalService.Heal(player, def.HealValue) then
+				return
+			end
+		elseif def.FoodValue and def.FoodValue > 0 then
+			if SurvivalService.AddHunger(player, def.FoodValue) == nil then
+				return
+			end
+		else
 			return
 		end
 		InventoryMath.removeFromSlot(state.Inv, index, 1)
@@ -149,6 +183,7 @@ function InventoryService.Init(remotes)
 		end
 		state.Selected = index
 		publish(player)
+		applyTorchLight(player)
 	end)
 end
 

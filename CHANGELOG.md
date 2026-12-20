@@ -1,5 +1,12 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 9: Crafting and base building (implemented; live check on next Play)
+
+- `RecipeDefinitions` + `CraftingService`: tier-gated crafting (T1 lit campfire: axe/torch/bandage; T2 bench: spear/bow; T3 cooking station: cooked_meat), server-validated affordability/capacity with atomic deduct+grant; pure `CraftingMath`.
+- `BuildingService` + `BuildingDefinitions`: validated placement (distance/ground/overlap/campsite-core/pit protection/affordability) of walls, fences, beds (Rest), storage boxes (deposit/withdraw), farm plots (plant→60 s→harvest), crafting bench, cooking station; dismantle refunds in full. `BuildClient` provides ghost preview (B, [ ], R, F) with BuildMode guards in Inventory/Movement clients.
+- Items/systems: torch (server PointLight while selected), bandage healing (`SurvivalService.Heal`, downed players cannot self-heal), spear/bow/cooked_meat definitions (bow/ranged use arrives with its phase). Tiers 4–5 deferred.
+- Applied into the already-open Studio Edit DataModel via MCP while the user's Play session ran untouched (KI-12); headless suites ×9 green, place builds. Live crafting/placement verification pending the next Play start.
+
 ## 2026-12-16 — Phase 8: Horror and stealth (+ retest fixes)
 
 - `StalkerService`: the Hollow Stalker — original tall pale-masked part build; spawns at nightfall, despawns at dawn; server perception (distance + LOS raycast + Phase 1 movement noise, pure `PerceptionMath`, hearing-gated noise events); Roaming/Observing/Investigating/Stalking/Pursuing/Searching/Repelled states; lit-campfire repulsion; 15-damage attacks routed through the downed flow; unkillable by weapons (stealth/sprint/firelight are the defenses). Publishes per-player `StalkerProximity`.

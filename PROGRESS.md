@@ -1,16 +1,22 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 8 retested live; spawn/despawn/proximity verified, attack/repel/cues partial)
+Last updated: 2026-12-16 (Phase 9 implemented + applied to open Studio Edit; live verification on next Play session)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 8 — Intense horror and stealth: IMPLEMENTED + Largely live-verified.**
-Hollow Stalker (perception/noise AI, campfire repulsion), encounter director cues, horror client vignette/text. Retested live at user request (Studio reopened once for the retest, then left running; no further restarts). Bug found+fixed during retest: `Enum.KeyCode.MouseButton1` invalid member breaking attack input (now `UserInputType.MouseButton1`).
+**Phase 9 — Crafting and base building: IMPLEMENTED (applied to open Studio Edit; live verification on next Play).**
+Tier-gated crafting (campfire/bench/cooking station), validated placement with ghost preview, functional bed/storage/farm/stations, dismantle refunds. The user's in-progress Play session was left untouched throughout (KI-12) — Phase 9 loads on their next Play. Phase 8 retest fixes (director cadence, MouseButton1 enum) included.
 
 ## Completed phases
 
+- [~] **Phase 9 — Crafting and base building** (implemented; live verification next Play session)
+  - `RecipeDefinitions` (axe/torch/bandage T1 at lit campfire; spear/bow T2 bench; cooked_meat T3 cooking station) + `CraftingService` (tier/affordability/capacity validated, atomic deduct+grant) + pure `CraftingMath`, headless-tested.
+  - `BuildingService`: ghost-preview placement requests validated server-side (distance, ground raycast, overlap, campsite/pit protection, affordability, rate limit); structures wall/fence/bed/storage/farm/bench/cooking station with prompts (Rest, Deposit/Withdraw, Plant/Harvest 60 s growth, Dismantle full refund). `BuildClient` (B mode, [ ] cycle, R rotate, F place) with BuildMode guards silencing F-use/attacks while building.
+  - Items: torch (server PointLight while selected), bandage (heal via `SurvivalService.Heal`), spear/bow/cooked_meat defined. Tiers 4–5 recipes/structures deferred to their content phases.
+  - Applied into the already-open Studio Edit DataModel via MCP while the user's Play session kept running untouched (verified still in Play afterwards).
+- [x] **Phase 8 — Intense horror and stealth**
 - [~] **Phase 8 — Intense horror and stealth** (implemented; live Studio verification pending)
   - `StalkerService`: original part-built Hollow Stalker (tall dark figure, pale mask), spawns at nightfall 110–180 studs out, despawns at dawn. Server perception per player (distance + LOS raycast + movement-noise from Phase 1 adapter, scored by pure `PerceptionMath`; noise events from sprint/dash within hearing radius). States Dormant/Roaming/Observing/Investigating/Stalking/Pursuing/Searching/Repelled per plan §8.2; lit campfire repels pursuit (`CampfireService.IsProtected` + live radius); attacks via `SurvivalService.ApplyDamage` (15 dmg, 2 s cooldown; downed flow applies). Weapons cannot target it (CombatService is animal-only) — escapes are stealth/sprint/firelight. Per-player `StalkerProximity` attribute published.
   - `EncounterService`: night director broadcasting atmospheric cues (EncounterText/Stamp on GameRun) every 45–75 s, suppressed during Pursuing; `HorrorClient` shows cues 6 s and drives a proximity vignette. No audio assets faked (Phase 20).
@@ -76,7 +82,7 @@ Hollow Stalker (perception/noise AI, campfire repulsion), encounter director cue
 
 ## Features in progress
 
-- None. Phase 7 complete; Phase 8 not started.
+- None. Phase 9 implemented; Phase 10 not started.
 
 ## Pending features
 
@@ -221,6 +227,15 @@ See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source be
 | Campfire repulsion / Encounter cues / vignette | **Not cleanly captured live** — fast-cycle nights (1.8–9 s at test scales) expired during tool latency between steps; logic headless-verified. Director cadence bug (timer reset per nightfall) found + fixed before retest |
 | Bug found by retest | `Enum.KeyCode.MouseButton1 is not a valid member` errored on input events (Phase 7 attack binding). Fixed to `UserInputType.MouseButton1` in file + live Studio copy; click retest clean, no console error | |
 
+### Phase 9 results (2026-12-16) — headless + applied, live pending next Play
+
+| Test | Result |
+|---|---|
+| Headless (`phase9_test.lua` + all 8 prior suites) | **ALL CHECKS PASSED** ×9 (recipe/building references resolve, tiers ascending, station gate + affordability) |
+| Build (disk place file) | All Phase 9 sources embedded verbatim; XML parses |
+| Studio application | RunConfig/ItemDefinitions/Inventory/Survival/Bootstrap/InventoryClient/MovementClient edits + 6 new scripts created in open Edit DataModel via MCP; user's Play session verified still running afterwards (untouched, KI-12) |
+| Live crafting/placing/prompts | **Pending next Play start** (current session intentionally not interrupted) |
+
 ## Next recommended task
 
-**Phase 9 — Crafting and base building** (awaiting go-ahead): data-driven recipes tiers 1–5 (basic axe → advanced), CraftingService validation (materials/station/unlocks/capacity); BuildingService with client preview + server-validated placement (walls/floors/beds/stations, campsite protection rules, build limit). Carry-overs: campfire-repulsion + encounter-cue live captures (Phase 8 partials), KI-11 two-client tests, KI-05 hardware.
+**On next Play start: verify Phase 9 live** (craft axe at lit campfire, place bench/wall, storage deposit/withdraw, farm plant→harvest, dismantle refund, torch light on select). Then **Phase 10 — Food, cooking, farming and fishing**: cooked food tiers (cooked_meat recipe + campfire cooking already seeded), farm growth stages/watering polish, fishing rod + fishable zones/catches, hunger buffs. Carry-overs: Phase 8 campfire-repel/cue captures at real-time scale, KI-11 two-client tests, KI-05 hardware.

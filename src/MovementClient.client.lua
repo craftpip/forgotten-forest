@@ -617,6 +617,9 @@ end
 -- server validates cooldown/stamina/weapon/range/line-of-sight.
 local attackRemote = nil
 local function tryAttack()
+	if player:GetAttribute("BuildMode") == true then
+		return
+	end
 	task.spawn(function()
 		local ok = pcall(function()
 			if not attackRemote then
