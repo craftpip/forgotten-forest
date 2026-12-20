@@ -26,6 +26,7 @@
 - `CampfireService`: campsite pit with stick-first fueling (stick 12 s / wood 45 s burn), auto-light, flame/light/particle visuals, 1 s burn tick, low-fuel state, atomic upgrades to level 6 (20 wood+10 stone → 100 wood+80 stone+30 stick; radii 30→110 studs). Level persists when the fire dies; protection doesn't. `IsProtected(pos)` query exported for enemy AI. `CampfireClient` shows the low-fuel warning.
 - Pure `CampfireMath` + `RunConfig.Resources/Campfire` + `tests/phase6_test.lua`; `InventoryService` gains CanFit/CountItem/RemoveItemById for other services.
 - Applied into the already-open Studio via MCP edits (KI-12: no app restart) and verified live: harvest yields + node damage, automated gather loop to exact resources, upgrade 1→2 with exact cost deduction, fuel/light/burn ticks, low-fuel warning visible. Node respawn timers and two-client races not yet observed live.
+- `CraftClient` crafting menu (C key / CRAFT touch button, affordability tint) so recipes are player-reachable; applied to the open Studio Edit DataModel likewise.
 
 ## 2026-12-16 — Phase 5: Interaction, items and inventory
 

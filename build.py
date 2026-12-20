@@ -71,6 +71,7 @@ crafting_math_src = read_src("Shared/Utilities/CraftingMath.lua")
 crafting_service_src = read_src("Server/CraftingService.lua")
 building_service_src = read_src("Server/BuildingService.lua")
 build_client_src = read_src("BuildClient.client.lua")
+craft_client_src = read_src("CraftClient.client.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -262,6 +263,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">BuildClient</string>
 					<ProtectedString name="Source"><![CDATA[{build_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX85">
+				<Properties>
+					<string name="Name">CraftClient</string>
+					<ProtectedString name="Source"><![CDATA[{craft_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>
