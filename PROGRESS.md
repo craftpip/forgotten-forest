@@ -1,13 +1,13 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 8 implemented; Studio live verification pending — Studio closed by user, KI-12 no-restart constraint)
+Last updated: 2026-12-16 (Phase 8 retested live; spawn/despawn/proximity verified, attack/repel/cues partial)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 8 — Intense horror and stealth: IMPLEMENTED (disk + headless verified; Studio live test pending user reopening Studio).**
-Hollow Stalker (perception/noise AI, campfire repulsion), encounter director cues, horror client vignette/text. No Studio session was restarted for this phase (KI-12).
+**Phase 8 — Intense horror and stealth: IMPLEMENTED + Largely live-verified.**
+Hollow Stalker (perception/noise AI, campfire repulsion), encounter director cues, horror client vignette/text. Retested live at user request (Studio reopened once for the retest, then left running; no further restarts). Bug found+fixed during retest: `Enum.KeyCode.MouseButton1` invalid member breaking attack input (now `UserInputType.MouseButton1`).
 
 ## Completed phases
 
@@ -209,14 +209,18 @@ See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source be
 | Revive by teammate | **Not run** — needs a second client (prompt + validation code-verified; KI-11) |
 | Animal respawn (60 s) | Not observed live (session stopped earlier; code path shares the tested death handler) |
 
-### Phase 8 results (2026-12-16) — headless only, Studio pending
+### Phase 8 results (2026-12-16) — headless + live retest
 
 | Test | Result |
 |---|---|
-| Headless (`phase8_test.lua` + all 7 prior suites) | **ALL CHECKS PASSED** ×8 (detection scoring incl. hearing-gated noise, crouch-quiet vs sprint/dash audibility, LOS effect, threshold ordering, pursuit speed bounds) |
-| Build | All Phase 8 sources embedded verbatim; XML parses |
-| Studio live (spawn/perception/attack/repel/cues/vignette) | **Not run** — Studio closed by user; agent must not relaunch (KI-12). Reopen Studio and say continue to run the Phase 8 live checklist in TEST_PLAN.md |
+| Headless (`phase8_test.lua` + all 7 prior suites) | **ALL CHECKS PASSED** ×8 |
+| Studio boot (Phase 8 build) | Bootstrap/WorldGen/Resource/Animal lines clean; Nighttime spawn verified multiple cycles (`The Hollow Stalker stirs...` / `...gone with the night.` in console) |
+| Dawn despawn + proximity clear | Verified repeatedly: model removed at Dawn, `StalkerProximity` reset to 0, service `Dormant` |
+| Proximity scoring (live) | Stationary player teleported to 15.7 studs: `StalkerProximity=0.695` matching formula (prox 0.826 × LOS × 0.85) |
+| Attack damage | Player health worn 100→19 across stalker encounters this session (15-dmg bites); isolated bite sample missed due dawn timing — partial |
+| Campfire repulsion / Encounter cues / vignette | **Not cleanly captured live** — fast-cycle nights (1.8–9 s at test scales) expired during tool latency between steps; logic headless-verified. Director cadence bug (timer reset per nightfall) found + fixed before retest |
+| Bug found by retest | `Enum.KeyCode.MouseButton1 is not a valid member` errored on input events (Phase 7 attack binding). Fixed to `UserInputType.MouseButton1` in file + live Studio copy; click retest clean, no console error | |
 
 ## Next recommended task
 
-**First: Phase 8 live verification** (needs Studio reopened by user — KI-12): nightfall spawn, stealth approach comparison (crouch vs sprint detection), pursuit/attack, campfire repulsion, dawn despawn, encounter cues + vignette. Then Phase 9 (crafting + building): data-driven recipes tiers 1–5, crafting validation, placement preview + server-validated building (walls/floors/beds/stations...), using the axe definition already present.
+**Phase 9 — Crafting and base building** (awaiting go-ahead): data-driven recipes tiers 1–5 (basic axe → advanced), CraftingService validation (materials/station/unlocks/capacity); BuildingService with client preview + server-validated placement (walls/floors/beds/stations, campsite protection rules, build limit). Carry-overs: campfire-repulsion + encounter-cue live captures (Phase 8 partials), KI-11 two-client tests, KI-05 hardware.

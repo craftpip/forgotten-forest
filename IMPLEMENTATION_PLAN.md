@@ -60,11 +60,11 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] CombatService: **melee** server-validated (cooldown/stamina/selected weapon/range/cone/LOS), starter club + axe defined; ranged weapons, ammo, armor, traps/flashlight deferred to their crafting tiers/later phases
 - [x] Death flow: downed + bleed-out + prompt revive (server-validated); solo bleed-out → respawn verified live. Spectator mode, drop/retain rules, team-wipe defeat, disconnect/reset exploit checks: later phases (lobby/session work Phase 18). Two-player revive live test pending (KI-11)
 
-## Phase 8 — Horror + stealth (Hollow Stalker) (IMPLEMENTED 2026-12-16; Studio live check pending)
+## Phase 8 — Horror + stealth (Hollow Stalker) (IMPLEMENTED + retested live 2026-12-16, partials noted)
 
 - [x] Perception system (distance/LoS/movement noise 0.25/1/2/3 with hearing-gated noise events → last-known position), scored by headless-tested `PerceptionMath`
 - [x] Stalker states Dormant/Roaming/Observing/Investigating/Stalking/Pursuing(+Attacking)/Searching/Repelled with campfire repulsion; `EncounterService` director pacing cues (text/vignette; audio Phase 20); later monsters deferred
-- [ ] Live Studio verification (spawn/perception/attack/repel/despawn/cues) — blocked on user reopening Studio (KI-12)
+- [~] Live Studio verification: spawn/despawn/proximity verified; attack damage observed across encounters; campfire-repel + encounter-cue captures partial (fast-cycle timing) — recheck opportunistically in later phases
 
 ## Phase 9 — Crafting + building
 

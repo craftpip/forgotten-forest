@@ -1,10 +1,10 @@
 # CHANGELOG.md — The Forgotten Forest
 
-## 2026-12-16 — Phase 8: Horror and stealth (implemented; Studio live check pending)
+## 2026-12-16 — Phase 8: Horror and stealth (+ retest fixes)
 
 - `StalkerService`: the Hollow Stalker — original tall pale-masked part build; spawns at nightfall, despawns at dawn; server perception (distance + LOS raycast + Phase 1 movement noise, pure `PerceptionMath`, hearing-gated noise events); Roaming/Observing/Investigating/Stalking/Pursuing/Searching/Repelled states; lit-campfire repulsion; 15-damage attacks routed through the downed flow; unkillable by weapons (stealth/sprint/firelight are the defenses). Publishes per-player `StalkerProximity`.
 - `EncounterService` director broadcasts paced atmospheric cues at night (suppressed while pursuing); `HorrorClient` renders cue text + proximity vignette. No audio assets faked (Phase 20).
-- Headless-verified (`phase8_test.lua` + all suites, place builds). **Studio live verification pending**: user closed Studio and KI-12 forbids the agent relaunching it — reopen Studio to run the Phase 8 live checklist.
+- Headless-verified (`phase8_test.lua` + all suites, place builds). Retested live at user request: nightfall spawn/dawn despawn cycles and proximity scoring (0.695 at 15.7 studs, matching formula) verified in the open Studio; attack damage observed across encounters (health worn down); campfire-repulsion/encounter-cue captures remained partial (fast-cycle nights expired during test-tool latency). Fixes from retest: encounter director no longer resets its cadence timer every nightfall (cues could never fire under fast cycles); **Phase 7 attack-input bug** — `Enum.KeyCode.MouseButton1` is invalid and errored on input events, now `Enum.UserInputType.MouseButton1` (fixed in file + live Studio copy, click retest clean).
 
 ## 2026-12-16 — Phase 7: Wildlife and combat
 

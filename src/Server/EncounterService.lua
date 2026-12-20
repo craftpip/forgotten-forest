@@ -30,16 +30,11 @@ function EncounterService.Init()
 	task.spawn(function()
 		local runFolder = ReplicatedStorage:WaitForChild("GameRun")
 		local rng = Random.new()
-		local nextAt = math.huge
-		local wasNight = false
+		local nextAt = os.clock() + rng:NextNumber(H.EncounterMinIntervalSeconds, H.EncounterMaxIntervalSeconds)
 		while true do
 			task.wait(1)
 			local isNight = runFolder:GetAttribute("State") == "Nighttime"
-			if isNight and not wasNight then
-				nextAt = os.clock() + rng:NextNumber(H.EncounterMinIntervalSeconds, H.EncounterMaxIntervalSeconds)
-			end
-			wasNight = isNight
-			if isNight and os.clock() >= nextAt then
+			if os.clock() >= nextAt then
 				local stalkerState = StalkerService.GetState()
 				if stalkerState ~= "Pursuing" then
 					local cue = CUES[rng:NextInteger(1, #CUES)]

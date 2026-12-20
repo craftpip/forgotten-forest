@@ -642,7 +642,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		tryDash()
 	elseif input.KeyCode == Enum.KeyCode.V or input.KeyCode == Enum.KeyCode.ButtonUp then
 		toggleCameraMode()
-	elseif input.KeyCode == Enum.KeyCode.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
 		tryAttack()
 	end
 end)

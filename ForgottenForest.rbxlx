@@ -4326,16 +4326,11 @@ function EncounterService.Init()
 	task.spawn(function()
 		local runFolder = ReplicatedStorage:WaitForChild("GameRun")
 		local rng = Random.new()
-		local nextAt = math.huge
-		local wasNight = false
+		local nextAt = os.clock() + rng:NextNumber(H.EncounterMinIntervalSeconds, H.EncounterMaxIntervalSeconds)
 		while true do
 			task.wait(1)
 			local isNight = runFolder:GetAttribute("State") == "Nighttime"
-			if isNight and not wasNight then
-				nextAt = os.clock() + rng:NextNumber(H.EncounterMinIntervalSeconds, H.EncounterMaxIntervalSeconds)
-			end
-			wasNight = isNight
-			if isNight and os.clock() >= nextAt then
+			if os.clock() >= nextAt then
 				local stalkerState = StalkerService.GetState()
 				if stalkerState ~= "Pursuing" then
 					local cue = CUES[rng:NextInteger(1, #CUES)]
@@ -5089,7 +5084,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		tryDash()
 	elseif input.KeyCode == Enum.KeyCode.V or input.KeyCode == Enum.KeyCode.ButtonUp then
 		toggleCameraMode()
-	elseif input.KeyCode == Enum.KeyCode.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
 		tryAttack()
 	end
 end)
