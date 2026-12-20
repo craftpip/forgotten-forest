@@ -60,11 +60,11 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] CombatService: **melee** server-validated (cooldown/stamina/selected weapon/range/cone/LOS), starter club + axe defined; ranged weapons, ammo, armor, traps/flashlight deferred to their crafting tiers/later phases
 - [x] Death flow: downed + bleed-out + prompt revive (server-validated); solo bleed-out → respawn verified live. Spectator mode, drop/retain rules, team-wipe defeat, disconnect/reset exploit checks: later phases (lobby/session work Phase 18). Two-player revive live test pending (KI-11)
 
-## Phase 8 — Horror + stealth (Hollow Stalker)
+## Phase 8 — Horror + stealth (Hollow Stalker) (IMPLEMENTED 2026-12-16; Studio live check pending)
 
-- [ ] Perception system (distance/LoS/movement-state noise 0.25/1.0/2.0/3.0, light, concealment, recent noises → last-known position)
-- [ ] Stalker state machine (Dormant→Roaming→Observing→Investigating→Stalking→Pursuing→Attacking→Searching/Repelled) + EncounterService director (night, campaign, players, health, isolation, pacing)
-- [ ] Encounter catalogue (silhouettes, sounds, silence…) + fear meter (presentation-only effects, accessibility-safe); later monsters (Mimic/Burrower/Watcher/Wraith/Corrupted)
+- [x] Perception system (distance/LoS/movement noise 0.25/1/2/3 with hearing-gated noise events → last-known position), scored by headless-tested `PerceptionMath`
+- [x] Stalker states Dormant/Roaming/Observing/Investigating/Stalking/Pursuing(+Attacking)/Searching/Repelled with campfire repulsion; `EncounterService` director pacing cues (text/vignette; audio Phase 20); later monsters deferred
+- [ ] Live Studio verification (spawn/perception/attack/repel/despawn/cues) — blocked on user reopening Studio (KI-12)
 
 ## Phase 9 — Crafting + building
 

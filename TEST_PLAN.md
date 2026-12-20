@@ -11,8 +11,9 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 5. `lua5.4 tests/phase5_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 6. `lua5.4 tests/phase6_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 7. `lua5.4 tests/phase7_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
-8. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
-9. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+8. `lua5.4 tests/phase8_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
+9. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+10. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
 
@@ -96,3 +97,7 @@ Headless `phase6_test.lua` passes (campfire radii/costs, fuel clamp/burn, atomic
 ## Phase 7 results (2026-12-16)
 
 Headless `phase7_test.lua` passes (weapon defs/config, cone/target selection incl. blocked/out-of-range/perpendicular cases). Studio (open instance, no restart): 15 animals (8 rabbit/4 deer/3 wolf) spawned clean; starter club in slot 1; club melee killed a rabbit (20→8→0 across repositioned swings, `Pickup_raw_meat` loot spawned, stamina charged per swing); wolf bites wore the player 100→3 standing, next lethal hit entered **downed** (Health pinned, RevivePrompt present, movement state `downed`), and after the 30 s bleed-out the player respawned at camp. **Not verified:** teammate revive (needs second client, KI-11), animal 60 s respawn observation, LOS-blocked swing live case (logic headless-covered), ranged weapons (deferred).
+
+## Phase 8 results (2026-12-16) — headless only
+
+`phase8_test.lua` passes headless (detection scoring incl. hearing gating, LOS effect, noise scaling, threshold ordering). **Studio live checklist pending** (Studio closed by user; KI-12 — do not relaunch): Nighttime spawn occurs; crouch approach stays below Investigate longer than sprint approach; dash generates investigation; pursuit breaks at lit campfire radius; dawn despawns; EncounterText cues appear on HorrorClient; vignette tracks StalkerProximity.

@@ -318,6 +318,10 @@ function CampfireService.IsProtected(position)
 	return CampfireService.GetProtectionAt(position) ~= nil
 end
 
+function CampfireService.GetPitPosition()
+	return pitRoot and pitRoot.Position or nil
+end
+
 CampfireService.AttemptAddFuel = attemptAddFuel
 CampfireService.AttemptUpgrade = attemptUpgrade
 

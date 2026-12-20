@@ -1,5 +1,11 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 8: Horror and stealth (implemented; Studio live check pending)
+
+- `StalkerService`: the Hollow Stalker — original tall pale-masked part build; spawns at nightfall, despawns at dawn; server perception (distance + LOS raycast + Phase 1 movement noise, pure `PerceptionMath`, hearing-gated noise events); Roaming/Observing/Investigating/Stalking/Pursuing/Searching/Repelled states; lit-campfire repulsion; 15-damage attacks routed through the downed flow; unkillable by weapons (stealth/sprint/firelight are the defenses). Publishes per-player `StalkerProximity`.
+- `EncounterService` director broadcasts paced atmospheric cues at night (suppressed while pursuing); `HorrorClient` renders cue text + proximity vignette. No audio assets faked (Phase 20).
+- Headless-verified (`phase8_test.lua` + all suites, place builds). **Studio live verification pending**: user closed Studio and KI-12 forbids the agent relaunching it — reopen Studio to run the Phase 8 live checklist.
+
 ## 2026-12-16 — Phase 7: Wildlife and combat
 
 - `AnimalService`: part-built rabbits (×8), deer (×4), wolves (×3) with Humanoids, spawned 60–280 studs from camp; per-animal AI coroutines (wander with throttled PathfindingService repaths, prey flee, wolf chase + bite damage on cooldown); deaths drop raw_meat pickups and respawn populations after 60 s.

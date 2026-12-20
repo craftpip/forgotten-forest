@@ -205,4 +205,32 @@ RunConfig.Animals = {
 	LootMeatBySpecies = { rabbit = 1, deer = 2, wolf = 1 },
 }
 
+-- Horror (MASTER_PLAN Phase 8): the Hollow Stalker + encounter pacing.
+-- Perception radii feed PerceptionMath.detectionScore; noise/hearing
+-- radii scale with the movement-noise table above (crouch 0.25, walk
+-- 1, sprint 2, dash 3). The stalker cannot be killed by weapons
+-- (CombatService only targets animals) — light and distance are the
+-- defenses, per plan §8.1.
+RunConfig.Horror = {
+	StalkerSpawnMinDistance = 110, -- from nearest player, at nightfall
+	StalkerSpawnMaxDistance = 180,
+	ObserveRadius = 90, -- perception max range for detection scoring
+	HearingBaseRadius = 18, -- studs at noise 1.0; scaled by player noise
+	AttackRange = 3,
+	AttackDamage = 15,
+	AttackCooldownSeconds = 2,
+	AttackStaminaCost = 0, -- stalker hits bypass stamina gating costs (damage only)
+	SpeedRoam = 8,
+	SpeedObserve = 10,
+	SpeedInvestigate = 13,
+	SpeedStalk = 13,
+	SpeedPursue = 20, -- faster than walk (16), slower than sprint (34)
+	DetectionInvestigate = 0.2,
+	DetectionObserve = 0.35,
+	DetectionStalk = 0.55,
+	DetectionPursue = 0.8,
+	EncounterMinIntervalSeconds = 45,
+	EncounterMaxIntervalSeconds = 75,
+}
+
 return RunConfig

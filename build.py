@@ -61,6 +61,10 @@ campfire_client_src = read_src("CampfireClient.client.lua")
 combat_math_src = read_src("Shared/Utilities/CombatMath.lua")
 animal_service_src = read_src("Server/AnimalService.lua")
 combat_service_src = read_src("Server/CombatService.lua")
+perception_math_src = read_src("Shared/Utilities/PerceptionMath.lua")
+stalker_service_src = read_src("Server/StalkerService.lua")
+encounter_service_src = read_src("Server/EncounterService.lua")
+horror_client_src = read_src("HorrorClient.client.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -140,7 +144,8 @@ shared_children = folder_item(
     + script_item("RBX37", "ModuleScript", "SurvivalMath", survival_math_src)
     + script_item("RBX54", "ModuleScript", "InventoryMath", inventory_math_src)
     + script_item("RBX62", "ModuleScript", "CampfireMath", campfire_math_src)
-    + script_item("RBX69", "ModuleScript", "CombatMath", combat_math_src),
+    + script_item("RBX69", "ModuleScript", "CombatMath", combat_math_src)
+    + script_item("RBX73", "ModuleScript", "PerceptionMath", perception_math_src),
 )
 
 replicated_storage_children = (
@@ -174,7 +179,9 @@ server_script_children = folder_item(
     + script_item("RBX63", "ModuleScript", "ResourceService", resource_service_src)
     + script_item("RBX64", "ModuleScript", "CampfireService", campfire_service_src)
     + script_item("RBX70", "ModuleScript", "AnimalService", animal_service_src)
-    + script_item("RBX71", "ModuleScript", "CombatService", combat_service_src),
+    + script_item("RBX71", "ModuleScript", "CombatService", combat_service_src)
+    + script_item("RBX74", "ModuleScript", "StalkerService", stalker_service_src)
+    + script_item("RBX75", "ModuleScript", "EncounterService", encounter_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
@@ -230,6 +237,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">CampfireClient</string>
 					<ProtectedString name="Source"><![CDATA[{campfire_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX76">
+				<Properties>
+					<string name="Name">HorrorClient</string>
+					<ProtectedString name="Source"><![CDATA[{horror_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>

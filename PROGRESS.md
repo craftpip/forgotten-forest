@@ -1,16 +1,21 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 7 complete)
+Last updated: 2026-12-16 (Phase 8 implemented; Studio live verification pending — Studio closed by user, KI-12 no-restart constraint)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 7 — Wildlife and combat: COMPLETE.**
-Rabbits/deer/wolves with server AI, validated melee combat (starter club), downed→bleed-out→respawn flow (revive prompt live; two-player revive unrun). Next: Phase 8 (horror + stealth: the Hollow Stalker).
+**Phase 8 — Intense horror and stealth: IMPLEMENTED (disk + headless verified; Studio live test pending user reopening Studio).**
+Hollow Stalker (perception/noise AI, campfire repulsion), encounter director cues, horror client vignette/text. No Studio session was restarted for this phase (KI-12).
 
 ## Completed phases
 
+- [~] **Phase 8 — Intense horror and stealth** (implemented; live Studio verification pending)
+  - `StalkerService`: original part-built Hollow Stalker (tall dark figure, pale mask), spawns at nightfall 110–180 studs out, despawns at dawn. Server perception per player (distance + LOS raycast + movement-noise from Phase 1 adapter, scored by pure `PerceptionMath`; noise events from sprint/dash within hearing radius). States Dormant/Roaming/Observing/Investigating/Stalking/Pursuing/Searching/Repelled per plan §8.2; lit campfire repels pursuit (`CampfireService.IsProtected` + live radius); attacks via `SurvivalService.ApplyDamage` (15 dmg, 2 s cooldown; downed flow applies). Weapons cannot target it (CombatService is animal-only) — escapes are stealth/sprint/firelight. Per-player `StalkerProximity` attribute published.
+  - `EncounterService`: night director broadcasting atmospheric cues (EncounterText/Stamp on GameRun) every 45–75 s, suppressed during Pursuing; `HorrorClient` shows cues 6 s and drives a proximity vignette. No audio assets faked (Phase 20).
+  - Verified headless only (`phase8_test.lua` + all suites green, place builds). **Not yet Studio-verified:** spawn/despawn timing, perception behaviour, attack/repel paths, client vignette/cues — requires the user to reopen Studio (KI-12: agent must not relaunch it).
+- [x] **Phase 7 — Wildlife and combat**
 - [x] **Phase 7 — Wildlife and combat**
   - `AnimalService`: low-poly rabbit (×8, prey), deer (×4, prey), wolf (×3, hunter) part assemblies with Humanoids, spawned 60–280 studs from camp; per-animal coroutines (wander via throttled PathfindingService, flee on proximity/damage, wolf chase + 8-dmg bite on 1.2 s cooldown); deaths drop raw_meat pickups and schedule 60 s respawns.
   - `CombatService`: validated melee swings (Attack remote / LMB / R2 / touch ATTACK): cooldown 0.5 s, stamina cost via `SurvivalService.SpendStamina`, selected-hotbar weapon (starter **club** granted on join; axe defined for Phase 9), range+cone+LOS target pick via pure `CombatMath`. No i-frames on dash.
@@ -204,10 +209,14 @@ See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source be
 | Revive by teammate | **Not run** — needs a second client (prompt + validation code-verified; KI-11) |
 | Animal respawn (60 s) | Not observed live (session stopped earlier; code path shares the tested death handler) |
 
+### Phase 8 results (2026-12-16) — headless only, Studio pending
+
+| Test | Result |
+|---|---|
+| Headless (`phase8_test.lua` + all 7 prior suites) | **ALL CHECKS PASSED** ×8 (detection scoring incl. hearing-gated noise, crouch-quiet vs sprint/dash audibility, LOS effect, threshold ordering, pursuit speed bounds) |
+| Build | All Phase 8 sources embedded verbatim; XML parses |
+| Studio live (spawn/perception/attack/repel/cues/vignette) | **Not run** — Studio closed by user; agent must not relaunch (KI-12). Reopen Studio and say continue to run the Phase 8 live checklist in TEST_PLAN.md |
+
 ## Next recommended task
 
-**Phase 8 — Intense horror and stealth** (awaiting go-ahead):
-1. The Hollow Stalker: original part-built creature, night-active perception AI (distance/LoS/movement-noise 0.25/1/2/3 → last-known position, investigate/stalk/pursue/search/repelled states), campfire-light repulsion via `CampfireService.IsProtected`, cannot be killed by normal weapons.
-2. EncounterService director: paced scares by night/campaign/players/health/isolation; silence/distortion events; accessibility-safe presentation.
-3. Stealth loop proof: crouched-quiet vs sprint approaches measurably change stalker behaviour (noise events from Phase 1 movement states).
-4. Carry-overs: KI-11 two-client revive test (stalker + revive are natural together), KI-05 hardware.
+**First: Phase 8 live verification** (needs Studio reopened by user — KI-12): nightfall spawn, stealth approach comparison (crouch vs sprint detection), pursuit/attack, campfire repulsion, dawn despawn, encounter cues + vignette. Then Phase 9 (crafting + building): data-driven recipes tiers 1–5, crafting validation, placement preview + server-validated building (walls/floors/beds/stations...), using the axe definition already present.
