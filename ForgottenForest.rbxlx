@@ -135,6 +135,9 @@ RunConfig.WorldGen = {
 	RockAttemptsPerChunk = 3,
 	BushAttemptsPerChunk = 5,
 	StarterResourceRadius = 170,
+	PondMinDistance = 55, -- fishing pond ring from campsite center
+	PondMaxDistance = 85,
+	PondRadius = 12,
 	MinStarterTrees = 20, -- validation: reachable starting wood/cover
 	GenerationYieldEveryColumns = 800,
 }
@@ -279,6 +282,15 @@ RunConfig.Horror = {
 	EncounterMaxIntervalSeconds = 75,
 }
 
+-- Fishing (Phase 10). Prompt-hold at the pond dock starts a timed
+-- catch; the server revalidates rod possession, alive state, and
+-- distance when the catch lands. Golden fish is a rare catch.
+RunConfig.Fishing = {
+	MinWaitSeconds = 3,
+	MaxWaitSeconds = 7,
+	GoldenChance = 0.1,
+}
+
 return RunConfig
 ]]></ProtectedString>
 				</Properties>
@@ -397,8 +409,66 @@ local ItemDefinitions = {
 		Category = "Food",
 		StackLimit = 10,
 		FoodValue = 25,
+		HealValue = 10,
 		FuelValue = 0,
 		Rgb = { 165, 95, 65 },
+	},
+	raw_fish = {
+		Id = "raw_fish",
+		Name = "Raw Fish",
+		Category = "Food",
+		StackLimit = 10,
+		FoodValue = 12,
+		FuelValue = 0,
+		Rgb = { 140, 170, 190 },
+	},
+	cooked_fish = {
+		Id = "cooked_fish",
+		Name = "Cooked Fish",
+		Category = "Food",
+		StackLimit = 10,
+		FoodValue = 30,
+		FuelValue = 0,
+		HealValue = 5,
+		Rgb = { 190, 150, 110 },
+	},
+	stew = {
+		Id = "stew",
+		Name = "Berry Meat Stew",
+		Category = "Food",
+		StackLimit = 5,
+		FoodValue = 45,
+		FuelValue = 0,
+		HealValue = 20,
+		Rgb = { 170, 110, 70 },
+	},
+	seeds = {
+		Id = "seeds",
+		Name = "Seeds",
+		Category = "Resource",
+		StackLimit = 20,
+		FoodValue = 0,
+		FuelValue = 0,
+		Rgb = { 150, 135, 90 },
+	},
+	fishing_rod = {
+		Id = "fishing_rod",
+		Name = "Fishing Rod",
+		Category = "Utility",
+		StackLimit = 1,
+		FoodValue = 0,
+		FuelValue = 2,
+		Rgb = { 130, 95, 55 },
+	},
+	golden_fish = {
+		Id = "golden_fish",
+		Name = "Golden Fish",
+		Category = "Food",
+		StackLimit = 5,
+		FoodValue = 50,
+		FuelValue = 10,
+		HealValue = 15,
+		Rgb = { 230, 190, 80 },
 	},
 	raw_meat = {
 		Id = "raw_meat",
@@ -478,11 +548,39 @@ local RecipeDefinitions = {
 	cooked_meat = {
 		Id = "cooked_meat",
 		Name = "Cooked Meat",
-		Tier = 3,
+		Tier = 1,
 		Cost = {
 			{ Id = "raw_meat", Count = 1 },
 		},
 		Result = { Id = "cooked_meat", Count = 1 },
+	},
+	cooked_fish = {
+		Id = "cooked_fish",
+		Name = "Cooked Fish",
+		Tier = 1,
+		Cost = {
+			{ Id = "raw_fish", Count = 1 },
+		},
+		Result = { Id = "cooked_fish", Count = 1 },
+	},
+	stew = {
+		Id = "stew",
+		Name = "Berry Meat Stew",
+		Tier = 3,
+		Cost = {
+			{ Id = "raw_meat", Count = 1 },
+			{ Id = "berry", Count = 2 },
+		},
+		Result = { Id = "stew", Count = 1 },
+	},
+	fishing_rod = {
+		Id = "fishing_rod",
+		Name = "Fishing Rod",
+		Tier = 2,
+		Cost = {
+			{ Id = "stick", Count = 4 },
+		},
+		Result = { Id = "fishing_rod", Count = 1 },
 	},
 }
 
@@ -1358,6 +1456,59 @@ return CraftingMath
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX86">
+				<Properties>
+					<string name="Name">FarmingMath</string>
+					<ProtectedString name="Source"><![CDATA[-- FarmingMath: pure farm growth arithmetic (Phase 10).
+-- Growth stages: 0 = just planted (invisible), 1 = sprouting,
+-- 2 = ready. Watering halves the remaining grow time (implemented by
+-- the caller adjusting plantedAt; this module owns the stage math).
+
+local FarmingMath = {}
+
+function FarmingMath.effectiveGrowSeconds(baseSeconds, watered)
+	if watered then
+		return math.max(1, baseSeconds / 2)
+	end
+	return math.max(1, baseSeconds)
+end
+
+function FarmingMath.growthStage(elapsed, growSeconds)
+	if type(elapsed) ~= "number" or elapsed ~= elapsed or elapsed < 0 then
+		return 0
+	end
+	local total = math.max(1, growSeconds or 60)
+	if elapsed >= total then
+		return 2
+	elseif elapsed >= total / 3 then
+		return 1
+	end
+	return 0
+end
+
+function FarmingMath.isReady(elapsed, growSeconds)
+	return FarmingMath.growthStage(elapsed, growSeconds) >= 2
+end
+
+-- Remaining fraction 0..1 (1 = just planted, 0 = ready).
+function FarmingMath.growthProgress(elapsed, growSeconds)
+	if type(elapsed) ~= "number" or elapsed ~= elapsed then
+		return 1
+	end
+	local total = math.max(1, growSeconds or 60)
+	local remaining = 1 - elapsed / total
+	if remaining < 0 then
+		return 0
+	elseif remaining > 1 then
+		return 1
+	end
+	return remaining
+end
+
+return FarmingMath
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 		</Item>
 		<Item class="Folder" referent="RBX26">
@@ -1679,6 +1830,7 @@ local campsiteFolder = nil
 local landmarksFolder = nil
 local vegetationFolder = nil
 local poiPositions = {} -- {X=, Z=} tables, for spacing checks
+local pondXZ = nil -- Vector3 pond center (set by makePond)
 local treePositions = {}
 
 local function terrainHeight(x, z)
@@ -1906,6 +2058,31 @@ local POI_BUILDERS = {
 }
 local POI_PLAN = { "RuinedCabin", "AbandonedCamp", "Watchtower", "SupplyCache", "RuinedCabin" }
 
+local function makePond()
+	local rng = Random.new(WorldGen.chunkStreamSeed(worldSeed, 0, 0, WorldGen.Stream.Resources))
+	local angle = rng:NextNumber(0, math.pi * 2)
+	local dist = rng:NextNumber(W.PondMinDistance, W.PondMaxDistance)
+	local cx = math.cos(angle) * dist
+	local cz = math.sin(angle) * dist
+	local waterY = terrainHeight(cx, cz) + 0.5
+	pondXZ = Vector3.new(cx, waterY, cz)
+	local terrain = workspace.Terrain
+	-- Carve a bowl, then fill the lower part with water.
+	terrain:FillCylinder(CFrame.new(cx, waterY, cz), W.PondRadius + 2, 6, Enum.Material.Air)
+	terrain:FillCylinder(CFrame.new(cx, waterY - 1, cz), W.PondRadius, 2, Enum.Material.Water)
+	for i = 1, 10 do
+		local a = (i / 10) * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
+		local rx = cx + math.cos(a) * (W.PondRadius + 1.5)
+		local rz = cz + math.sin(a) * (W.PondRadius + 1.5)
+		local s = rng:NextNumber(1.2, 2.4)
+		makePart(generated, Enum.PartType.Ball, Vector3.new(s, s * 0.7, s),
+			CFrame.new(rx, terrainHeight(rx, rz) + s * 0.2, rz), STONE_COLOR, Enum.Material.Slate)
+	end
+	generated:SetAttribute("PondX", cx)
+	generated:SetAttribute("PondY", waterY)
+	generated:SetAttribute("PondZ", cz)
+end
+
 local function buildCampsite()
 	-- Starter cabin + unlit fire pit + crates near the spawn platform.
 	-- Positions are fixed by design (guaranteed starter layout, not RNG).
@@ -1934,6 +2111,7 @@ local function placeLandmarks()
 			local z = math.sin(angle) * dist
 			if WorldGen.isInsideWorld(x, z, W.WorldHalf, 24)
 				and terrainSlope(x, z) < 3.5
+				and (not pondXZ or WorldGen.distance2D(x, z, pondXZ.X, pondXZ.Z) > W.PondRadius + 18)
 				and WorldGen.spacingOk(x, z, poiPositions, W.PoiMinSeparation) then
 				local name = poiType .. slot
 				local model = builder(landmarksFolder, name, x, terrainHeight(x, z), z, rng:NextNumber(0, math.pi * 2))
@@ -2014,6 +2192,7 @@ local function scatterVegetation()
 				local x = originX + rng:NextNumber(0, W.ChunkSize)
 				local z = originZ + rng:NextNumber(0, W.ChunkSize)
 				if WorldGen.distance2D(x, z, 0, 0) > W.CampsiteBlendRadius + 6
+					and (not pondXZ or WorldGen.distance2D(x, z, pondXZ.X, pondXZ.Z) > W.PondRadius + 6)
 					and WorldGen.isInsideWorld(x, z, W.WorldHalf, 16)
 					and terrainSlope(x, z) < 3
 					and WorldGen.spacingOk(x, z, treePositions, 8)
@@ -2028,6 +2207,7 @@ local function scatterVegetation()
 				local x = originX + rng:NextNumber(0, W.ChunkSize)
 				local z = originZ + rng:NextNumber(0, W.ChunkSize)
 				if WorldGen.distance2D(x, z, 0, 0) > W.CampsiteBlendRadius
+					and (not pondXZ or WorldGen.distance2D(x, z, pondXZ.X, pondXZ.Z) > W.PondRadius + 4)
 					and WorldGen.spacingOk(x, z, poiPositions, 10) then
 					local s = rng:NextNumber(1.2, 3.2)
 					makePart(vegetationFolder, Enum.PartType.Ball,
@@ -2042,6 +2222,7 @@ local function scatterVegetation()
 				local x = originX + rng:NextNumber(0, W.ChunkSize)
 				local z = originZ + rng:NextNumber(0, W.ChunkSize)
 				if WorldGen.distance2D(x, z, 0, 0) > W.CampsiteBlendRadius
+					and (not pondXZ or WorldGen.distance2D(x, z, pondXZ.X, pondXZ.Z) > W.PondRadius + 4)
 					and WorldGen.spacingOk(x, z, poiPositions, 10) then
 					local s = rng:NextNumber(1.4, 2.6)
 					makePart(vegetationFolder, Enum.PartType.Ball,
@@ -2124,6 +2305,7 @@ function WorldGenerationService.Start()
 
 		styleSpawnAndLighting()
 		local columns = generateTerrain()
+		makePond()
 		buildCampsite()
 		local poiPlaced = placeLandmarks()
 		local trees, rocks, bushes = scatterVegetation()
@@ -2894,15 +3076,16 @@ function InventoryService.Init(remotes)
 		if not def then
 			return
 		end
+		-- Food and healing both apply (cooked meals do both); the item
+		-- is consumed only if at least one effect succeeded.
+		local applied = false
+		if def.FoodValue and def.FoodValue > 0 then
+			applied = SurvivalService.AddHunger(player, def.FoodValue) ~= nil or applied
+		end
 		if def.HealValue and def.HealValue > 0 then
-			if not SurvivalService.Heal(player, def.HealValue) then
-				return
-			end
-		elseif def.FoodValue and def.FoodValue > 0 then
-			if SurvivalService.AddHunger(player, def.FoodValue) == nil then
-				return
-			end
-		else
+			applied = SurvivalService.Heal(player, def.HealValue) or applied
+		end
+		if not applied then
 			return
 		end
 		InventoryMath.removeFromSlot(state.Inv, index, 1)
@@ -4776,6 +4959,7 @@ local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"
 local BuildingDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("BuildingDefinitions"))
 local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local CampfireMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CampfireMath"))
+local FarmingMath = require(Shared:WaitForChild("Utilities"):WaitForChild("FarmingMath"))
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
 local CampfireService = require(script.Parent:WaitForChild("CampfireService"))
@@ -4902,12 +5086,40 @@ local function refreshFarmPrompts(entry)
 	if entry.harvestPrompt then
 		entry.harvestPrompt.Enabled = entry.farm.planted and entry.farm.ready
 	end
+	if entry.waterPrompt then
+		entry.waterPrompt.Enabled = entry.farm.planted and not entry.farm.ready and not entry.farm.watered
+	end
 end
 
 local function setCropsVisible(entry, visible)
 	for _, descendant in ipairs(entry.model:GetDescendants()) do
 		if descendant:IsA("BasePart") and descendant.Name == "Crop" then
 			descendant.Transparency = visible and 0 or 1
+		end
+	end
+end
+
+-- Growth-stage visuals: stage 0 hidden, 1 sprouting (55% size), 2 full.
+local function refreshCropStage(entry)
+	if not entry.cropParts then
+		return
+	end
+	local farm = entry.farm
+	local stage = 0
+	if farm and farm.planted then
+		local growSeconds = FarmingMath.effectiveGrowSeconds(FARM_GROW_SECONDS, farm.watered)
+		stage = FarmingMath.growthStage(os.clock() - farm.plantedAt, growSeconds)
+	end
+	if farm then
+		farm.stage = stage
+	end
+	for _, crop in ipairs(entry.cropParts) do
+		if stage == 0 then
+			crop.part.Transparency = 1
+		else
+			crop.part.Transparency = 0
+			local scale = stage == 1 and 0.55 or 1
+			crop.part.Size = crop.size * scale
 		end
 	end
 end
@@ -4962,27 +5174,57 @@ local function registerPrompts(entry)
 			end
 		end)
 	elseif def.Id == "farm_plot" then
-		entry.plantPrompt = addPrompt(entry, "PlantPrompt", "Plant Berries", def.Name, 0.5, function(player)
+			entry.plantPrompt = addPrompt(entry, "PlantPrompt", "Plant Berries", def.Name, 0.5, function(player)
 			if not inRange(player, entry) or entry.farm.planted then
 				return
 			end
-			if InventoryService.RemoveItemById(player, "berry", 1) >= 1 then
+			-- Seeds preferred, berries as fallback planting stock.
+			local plantedItem = nil
+			if InventoryService.RemoveItemById(player, "seeds", 1) >= 1 then
+				plantedItem = "seeds"
+			elseif InventoryService.RemoveItemById(player, "berry", 1) >= 1 then
+				plantedItem = "berry"
+			end
+			if plantedItem then
 				entry.farm.planted = true
 				entry.farm.ready = false
+				entry.farm.watered = false
 				entry.farm.plantedAt = os.clock()
-				setCropsVisible(entry, true)
+				refreshCropStage(entry)
 				entry.model:SetAttribute("CropReady", false)
 				refreshFarmPrompts(entry)
 			end
+		end)
+		entry.waterPrompt = addPrompt(entry, "WaterPrompt", "Water Crops", def.Name, 0.5, function(player)
+			if not inRange(player, entry) or not entry.farm.planted or entry.farm.ready or entry.farm.watered then
+				return
+			end
+			local now = os.clock()
+			local elapsed = math.max(0, now - entry.farm.plantedAt)
+			entry.farm.watered = true
+			entry.farm.plantedAt = now - elapsed / 2 -- remaining time halves
+			refreshCropStage(entry)
+			refreshFarmPrompts(entry)
 		end)
 		entry.harvestPrompt = addPrompt(entry, "HarvestPrompt", "Harvest", def.Name, 0.5, function(player)
 			if not inRange(player, entry) or not entry.farm.ready then
 				return
 			end
-			if InventoryService.CanFit(player, "berry", 3) and InventoryService.AddItemForPlayer(player, "berry", 3) then
+			local seedBonus = Random.new():NextNumber() < 0.5
+			if not InventoryService.CanFit(player, "berry", 3) then
+				return
+			end
+			if seedBonus and not InventoryService.CanFit(player, "seeds", 1) then
+				seedBonus = false
+			end
+			if InventoryService.AddItemForPlayer(player, "berry", 3) then
+				if seedBonus then
+					InventoryService.AddItemForPlayer(player, "seeds", 1)
+				end
 				entry.farm.planted = false
 				entry.farm.ready = false
-				setCropsVisible(entry, false)
+				entry.farm.watered = false
+				refreshCropStage(entry)
 				entry.model:SetAttribute("CropReady", false)
 				refreshFarmPrompts(entry)
 			end
@@ -5008,6 +5250,14 @@ local function buildStructure(entry)
 	model.Parent = ensureFolder()
 	entry.model = model
 	entry.rootPart = main
+	if entry.farm then
+		entry.cropParts = {}
+		for _, descendant in ipairs(model:GetDescendants()) do
+			if descendant:IsA("BasePart") and descendant.Name == "Crop" then
+				table.insert(entry.cropParts, { part = descendant, size = descendant.Size })
+			end
+		end
+	end
 	registerPrompts(entry)
 	return model
 end
@@ -5100,7 +5350,8 @@ local function attemptPlace(player, rawId, rawPosition, rawYaw)
 		model = nil,
 		rootPart = nil,
 		storage = def.Id == "storage_box" and {} or nil,
-		farm = def.Id == "farm_plot" and { planted = false, ready = false, plantedAt = 0 } or nil,
+		farm = def.Id == "farm_plot" and { planted = false, ready = false, plantedAt = 0, watered = false, stage = 0 } or nil,
+		cropParts = nil,
 		plantPrompt = nil,
 		harvestPrompt = nil,
 	}
@@ -5152,11 +5403,14 @@ function BuildingService.Init(placeRemote)
 		while true do
 			task.wait(1)
 			for _, entry in ipairs(structures) do
-				if entry.farm and entry.farm.planted and not entry.farm.ready
-					and (os.clock() - entry.farm.plantedAt) >= FARM_GROW_SECONDS then
-					entry.farm.ready = true
-					entry.model:SetAttribute("CropReady", true)
-					refreshFarmPrompts(entry)
+				if entry.farm and entry.farm.planted then
+					local growSeconds = FarmingMath.effectiveGrowSeconds(FARM_GROW_SECONDS, entry.farm.watered)
+					if not entry.farm.ready and FarmingMath.isReady(os.clock() - entry.farm.plantedAt, growSeconds) then
+						entry.farm.ready = true
+						entry.model:SetAttribute("CropReady", true)
+						refreshFarmPrompts(entry)
+					end
+					refreshCropStage(entry)
 				end
 			end
 		end
@@ -5188,6 +5442,155 @@ BuildingService.AttemptPlace = attemptPlace
 BuildingService.AttemptRemove = attemptRemove
 
 return BuildingService
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX87">
+				<Properties>
+					<string name="Name">FishingService</string>
+					<ProtectedString name="Source"><![CDATA[-- FishingService (server, Phase 10): pond fishing.
+-- WorldGenerationService carves the pond (attributes PondX/Y/Z on
+-- GeneratedWorld); this service builds a dock on the campsite-facing
+-- edge and owns the catch loop: prompt at the dock requires a
+-- fishing rod, then a timed wait (3–7 s) after which the server
+-- revalidates alive/not-downed/distance/rod/capacity and grants
+-- raw_fish (rare golden_fish). Moving away cancels the catch.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+
+local F = RunConfig.Fishing
+local W = RunConfig.WorldGen
+local FishingService = {}
+
+local dockPos = nil
+local fishing = {} -- [Player] = { endsAt = number }
+
+local function startFishing(player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or player:GetAttribute("Downed") == true or not root then
+		return false
+	end
+	if not dockPos or fishing[player] then
+		return false
+	end
+	if (root.Position - dockPos).Magnitude > 14 then
+		return false
+	end
+	if InventoryService.CountItem(player, "fishing_rod") < 1 then
+		return false
+	end
+	local rng = Random.new()
+	local duration = rng:NextNumber(F.MinWaitSeconds, F.MaxWaitSeconds)
+	fishing[player] = { endsAt = os.clock() + duration }
+	task.spawn(function()
+		task.wait(duration)
+		local active = fishing[player]
+		fishing[player] = nil
+		if not active then
+			return -- cancelled/cleaned up
+		end
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local rt = char and char:FindFirstChild("HumanoidRootPart")
+		if not hum or hum.Health <= 0 or player:GetAttribute("Downed") == true or not rt then
+			return
+		end
+		if (rt.Position - dockPos).Magnitude > 16 then
+			return -- walked away: catch lost
+		end
+		if InventoryService.CountItem(player, "fishing_rod") < 1 then
+			return
+		end
+		local itemId = "raw_fish"
+		if rng:NextNumber() < F.GoldenChance then
+			itemId = "golden_fish"
+		end
+		InventoryService.AddItemForPlayer(player, itemId, 1)
+	end)
+	return true
+end
+
+local function buildDock(generated)
+	local pondX = generated:GetAttribute("PondX")
+	local pondY = generated:GetAttribute("PondY")
+	local pondZ = generated:GetAttribute("PondZ")
+	if not pondX or not pondY or not pondZ then
+		warn("[Fishing] pond attributes missing; fishing disabled")
+		return
+	end
+	local pondCenter = Vector3.new(pondX, pondY, pondZ)
+	local toCamp = Vector3.new(-pondX, 0, -pondZ)
+	if toCamp.Magnitude < 0.1 then
+		toCamp = Vector3.new(1, 0, 0)
+	end
+	toCamp = toCamp.Unit
+	local yaw = math.atan2(-toCamp.X, -toCamp.Z)
+	local dockCenter = pondCenter + toCamp * (W.PondRadius + 1)
+	dockPos = Vector3.new(dockCenter.X, pondY + 1, dockCenter.Z)
+
+	local model = Instance.new("Model")
+	model.Name = "FishingDock"
+	local base = CFrame.new(dockPos) * CFrame.Angles(0, yaw, 0)
+	local function plank(size, offset, color)
+		local part = Instance.new("Part")
+		part.Shape = Enum.PartType.Block
+		part.Size = size
+		part.CFrame = base * CFrame.new(offset)
+		part.Color = color
+		part.Material = Enum.Material.WoodPlanks
+		part.Anchored = true
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Parent = model
+		return part
+	end
+	local deck = plank(Vector3.new(3, 0.4, 7), Vector3.new(0, 0, 0), Color3.fromRGB(130, 95, 55))
+	for _, sx in ipairs({ -1.2, 1.2 }) do
+		for _, sz in ipairs({ -2.8, 2.8 }) do
+			plank(Vector3.new(0.4, 2.4, 0.4), Vector3.new(sx, -1.2, sz), Color3.fromRGB(96, 68, 40))
+		end
+	end
+	model.WorldPivot = deck.CFrame
+	model.Parent = generated
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "FishPrompt"
+	prompt.ActionText = "Fish"
+	prompt.ObjectText = "Pond (needs Fishing Rod)"
+	prompt.MaxActivationDistance = 12
+	prompt.HoldDuration = 0.4
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = deck
+	prompt.Triggered:Connect(function(player)
+		startFishing(player)
+	end)
+	generated:SetAttribute("FishingDockReady", true)
+	print("[ForgottenForest] FishingService ready (pond dock built)")
+end
+
+function FishingService.Init()
+	Players.PlayerRemoving:Connect(function(player)
+		fishing[player] = nil
+	end)
+	task.spawn(function()
+		local generated = workspace:WaitForChild("GeneratedWorld")
+		while generated:GetAttribute("Ready") ~= true do
+			task.wait(0.5)
+		end
+		buildDock(generated)
+	end)
+end
+
+FishingService.StartFishing = startFishing
+
+return FishingService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -5253,6 +5656,7 @@ local StalkerService = require(Services:WaitForChild("StalkerService"))
 local EncounterService = require(Services:WaitForChild("EncounterService"))
 local CraftingService = require(Services:WaitForChild("CraftingService"))
 local BuildingService = require(Services:WaitForChild("BuildingService"))
+local FishingService = require(Services:WaitForChild("FishingService"))
 
 MovementStateService.Init(movementRemote)
 InventoryService.Init({
@@ -5273,8 +5677,9 @@ StalkerService.Init()
 EncounterService.Init()
 CraftingService.Init(craftRemote)
 BuildingService.Init(placeRemote)
+FishingService.Init()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService)")
 ]]></ProtectedString>
 				</Properties>
 			</Item>

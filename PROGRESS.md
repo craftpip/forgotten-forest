@@ -1,16 +1,21 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 9 implemented + applied to open Studio Edit; live verification on next Play session)
+Last updated: 2026-12-16 (Phase 10 implemented on disk; Studio Edit application interrupted by unresponsive MCP — retry when responsive)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 9 — Crafting and base building: IMPLEMENTED (applied to open Studio Edit; live verification on next Play).**
-Tier-gated crafting (campfire/bench/cooking station), validated placement with ghost preview, functional bed/storage/farm/stations, dismantle refunds. The user's in-progress Play session was left untouched throughout (KI-12) — Phase 9 loads on their next Play. Phase 8 retest fixes (director cadence, MouseButton1 enum) included.
+**Phase 10 — Food, cooking, farming and fishing: IMPLEMENTED on disk (headless-verified); Studio application interrupted by unresponsive MCP.**
+Pond + dock fishing, campfire/station cooking recipes, farm growth stages/watering/seed recovery. Retry Studio application + live checks when Studio responds again (no restart per KI-12). Phase 9 (crafting/building) is applied in Studio Edit and loads on next Play.
 
 ## Completed phases
 
+- [~] **Phase 10 — Food, cooking, farming and fishing** (implemented on disk; Studio apply/live pending responsiveness)
+  - Pond carved/filled by WorldGenerationService (seeded ring 55–85 studs, `PondX/Y/Z` attrs, vegetation/landmark avoidance); `FishingService` dock prompt: fishing rod required, 3–7 s timed catch revalidated server-side (alive/distance/rod/capacity), raw_fish + 10% golden_fish.
+  - Cooking: cooked_fish + cooked_meat at campfire tier 1, stew at cooking station tier 3; cooked foods restore hunger + small heal (UseItem applies food AND heal).
+  - Farming: growth stages (hidden→sprout→full) via pure `FarmingMath`, Water prompt halves remaining grow time, seeds preferred for planting (berries fallback), harvest yields berries ×3 + 50% seed return.
+  - Headless: `phase10_test.lua` + all 9 prior suites green; place builds. Studio Edit application was interrupted when the open instance became MCP-unresponsive mid-edit (user Play session untouched; WorldGen pond edit may be partially applied there — verify/retry when responsive, no restart per KI-12).
 - [~] **Phase 9 — Crafting and base building** (implemented; live verification next Play session)
   - `RecipeDefinitions` (axe/torch/bandage T1 at lit campfire; spear/bow T2 bench; cooked_meat T3 cooking station) + `CraftingService` (tier/affordability/capacity validated, atomic deduct+grant) + pure `CraftingMath`, headless-tested.
   - `BuildingService`: ghost-preview placement requests validated server-side (distance, ground raycast, overlap, campsite/pit protection, affordability, rate limit); structures wall/fence/bed/storage/farm/bench/cooking station with prompts (Rest, Deposit/Withdraw, Plant/Harvest 60 s growth, Dismantle full refund). `BuildClient` (B mode, [ ] cycle, R rotate, F place) with BuildMode guards silencing F-use/attacks while building.
@@ -238,4 +243,4 @@ See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source be
 
 ## Next recommended task
 
-**On next Play start: verify Phase 9 live** (craft axe at lit campfire, place bench/wall, storage deposit/withdraw, farm plant→harvest, dismantle refund, torch light on select). Then **Phase 10 — Food, cooking, farming and fishing**: cooked food tiers (cooked_meat recipe + campfire cooking already seeded), farm growth stages/watering polish, fishing rod + fishable zones/catches, hunger buffs. Carry-overs: Phase 8 campfire-repel/cue captures at real-time scale, KI-11 two-client tests, KI-05 hardware.
+**First: finish Phase 10 Studio application + live checks** (when Studio MCP is responsive again — do not restart the app, KI-12): verify/re-apply WorldGen pond, BuildingService farm, InventoryService use-both, Bootstrap edits and new FarmingMath/FishingService scripts in Edit; then on next Play: fish at pond (rod from bench crafting), cook fish/meat at campfire, stew at cooking station, farm plant→water→harvest with seed return. Then **Phase 11 — Exploration and progression**: lightweight map with fog of war, weighted loot tables, biomes 2–6 content gates. Carry-overs: Phase 8 campfire-repel/cue captures at real-time scale, Phase 9 live checks (same next Play), KI-11 two-client tests, KI-05 hardware.

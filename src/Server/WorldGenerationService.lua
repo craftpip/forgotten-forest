@@ -38,6 +38,7 @@ local campsiteFolder = nil
 local landmarksFolder = nil
 local vegetationFolder = nil
 local poiPositions = {} -- {X=, Z=} tables, for spacing checks
+local pondXZ = nil -- Vector3 pond center (set by makePond)
 local treePositions = {}
 
 local function terrainHeight(x, z)
@@ -265,6 +266,31 @@ local POI_BUILDERS = {
 }
 local POI_PLAN = { "RuinedCabin", "AbandonedCamp", "Watchtower", "SupplyCache", "RuinedCabin" }
 
+local function makePond()
+	local rng = Random.new(WorldGen.chunkStreamSeed(worldSeed, 0, 0, WorldGen.Stream.Resources))
+	local angle = rng:NextNumber(0, math.pi * 2)
+	local dist = rng:NextNumber(W.PondMinDistance, W.PondMaxDistance)
+	local cx = math.cos(angle) * dist
+	local cz = math.sin(angle) * dist
+	local waterY = terrainHeight(cx, cz) + 0.5
+	pondXZ = Vector3.new(cx, waterY, cz)
+	local terrain = workspace.Terrain
+	-- Carve a bowl, then fill the lower part with water.
+	terrain:FillCylinder(CFrame.new(cx, waterY, cz), W.PondRadius + 2, 6, Enum.Material.Air)
+	terrain:FillCylinder(CFrame.new(cx, waterY - 1, cz), W.PondRadius, 2, Enum.Material.Water)
+	for i = 1, 10 do
+		local a = (i / 10) * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
+		local rx = cx + math.cos(a) * (W.PondRadius + 1.5)
+		local rz = cz + math.sin(a) * (W.PondRadius + 1.5)
+		local s = rng:NextNumber(1.2, 2.4)
+		makePart(generated, Enum.PartType.Ball, Vector3.new(s, s * 0.7, s),
+			CFrame.new(rx, terrainHeight(rx, rz) + s * 0.2, rz), STONE_COLOR, Enum.Material.Slate)
+	end
+	generated:SetAttribute("PondX", cx)
+	generated:SetAttribute("PondY", waterY)
+	generated:SetAttribute("PondZ", cz)
+end
+
 local function buildCampsite()
 	-- Starter cabin + unlit fire pit + crates near the spawn platform.
 	-- Positions are fixed by design (guaranteed starter layout, not RNG).
@@ -293,6 +319,7 @@ local function placeLandmarks()
 			local z = math.sin(angle) * dist
 			if WorldGen.isInsideWorld(x, z, W.WorldHalf, 24)
 				and terrainSlope(x, z) < 3.5
+				and (not pondXZ or WorldGen.distance2D(x, z, pondXZ.X, pondXZ.Z) > W.PondRadius + 18)
 				and WorldGen.spacingOk(x, z, poiPositions, W.PoiMinSeparation) then
 				local name = poiType .. slot
 				local model = builder(landmarksFolder, name, x, terrainHeight(x, z), z, rng:NextNumber(0, math.pi * 2))
@@ -373,6 +400,7 @@ local function scatterVegetation()
 				local x = originX + rng:NextNumber(0, W.ChunkSize)
 				local z = originZ + rng:NextNumber(0, W.ChunkSize)
 				if WorldGen.distance2D(x, z, 0, 0) > W.CampsiteBlendRadius + 6
+					and (not pondXZ or WorldGen.distance2D(x, z, pondXZ.X, pondXZ.Z) > W.PondRadius + 6)
 					and WorldGen.isInsideWorld(x, z, W.WorldHalf, 16)
 					and terrainSlope(x, z) < 3
 					and WorldGen.spacingOk(x, z, treePositions, 8)
@@ -387,6 +415,7 @@ local function scatterVegetation()
 				local x = originX + rng:NextNumber(0, W.ChunkSize)
 				local z = originZ + rng:NextNumber(0, W.ChunkSize)
 				if WorldGen.distance2D(x, z, 0, 0) > W.CampsiteBlendRadius
+					and (not pondXZ or WorldGen.distance2D(x, z, pondXZ.X, pondXZ.Z) > W.PondRadius + 4)
 					and WorldGen.spacingOk(x, z, poiPositions, 10) then
 					local s = rng:NextNumber(1.2, 3.2)
 					makePart(vegetationFolder, Enum.PartType.Ball,
@@ -401,6 +430,7 @@ local function scatterVegetation()
 				local x = originX + rng:NextNumber(0, W.ChunkSize)
 				local z = originZ + rng:NextNumber(0, W.ChunkSize)
 				if WorldGen.distance2D(x, z, 0, 0) > W.CampsiteBlendRadius
+					and (not pondXZ or WorldGen.distance2D(x, z, pondXZ.X, pondXZ.Z) > W.PondRadius + 4)
 					and WorldGen.spacingOk(x, z, poiPositions, 10) then
 					local s = rng:NextNumber(1.4, 2.6)
 					makePart(vegetationFolder, Enum.PartType.Ball,
@@ -483,6 +513,7 @@ function WorldGenerationService.Start()
 
 		styleSpawnAndLighting()
 		local columns = generateTerrain()
+		makePond()
 		buildCampsite()
 		local poiPlaced = placeLandmarks()
 		local trees, rocks, bushes = scatterVegetation()

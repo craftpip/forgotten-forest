@@ -56,6 +56,7 @@ local StalkerService = require(Services:WaitForChild("StalkerService"))
 local EncounterService = require(Services:WaitForChild("EncounterService"))
 local CraftingService = require(Services:WaitForChild("CraftingService"))
 local BuildingService = require(Services:WaitForChild("BuildingService"))
+local FishingService = require(Services:WaitForChild("FishingService"))
 
 MovementStateService.Init(movementRemote)
 InventoryService.Init({
@@ -76,5 +77,6 @@ StalkerService.Init()
 EncounterService.Init()
 CraftingService.Init(craftRemote)
 BuildingService.Init(placeRemote)
+FishingService.Init()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService)")

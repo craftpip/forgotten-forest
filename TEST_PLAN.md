@@ -13,8 +13,9 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 7. `lua5.4 tests/phase7_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 8. `lua5.4 tests/phase8_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 9. `lua5.4 tests/phase9_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
-10. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
-11. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+10. `lua5.4 tests/phase10_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
+11. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+12. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
 
@@ -106,3 +107,7 @@ Headless `phase7_test.lua` passes (weapon defs/config, cone/target selection inc
 ## Phase 9 results (2026-12-16) — headless + applied, live pending
 
 `phase9_test.lua` passes headless (all recipe/building references resolve to real items, tier ordering, station/material gates). Phase 9 scripts were applied to the already-open Studio's Edit DataModel via MCP while a Play session ran untouched (verified still in Play afterwards; KI-12). **Live craft/place/prompt checks pending the next Play start**: craft axe at lit campfire, deny spear at tier 1 (no bench), place bench + wall (overlap/core rejections), storage deposit/withdraw round-trip, farm plant→60 s→harvest, dismantle refund, torch light on select, bandage heal.
+
+## Phase 10 results (2026-12-16) — headless only so far
+
+`phase10_test.lua` passes headless (food chain values/tiers, growth stages, watering halving, fishing config). **Studio application/live checks pending**: the open instance became MCP-unresponsive during the WorldGen pond edit (user Play session left untouched; no restart per KI-12). When responsive: verify/re-apply Phase 10 Edit scripts (check for partial WorldGen edit), then on next Play: fish a catch at the pond, cook fish/meat at campfire, stew at station, farm plant→water→harvest with seed return.

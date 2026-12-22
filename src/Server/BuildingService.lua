@@ -17,6 +17,7 @@ local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"
 local BuildingDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("BuildingDefinitions"))
 local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local CampfireMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CampfireMath"))
+local FarmingMath = require(Shared:WaitForChild("Utilities"):WaitForChild("FarmingMath"))
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
 local CampfireService = require(script.Parent:WaitForChild("CampfireService"))
@@ -143,12 +144,40 @@ local function refreshFarmPrompts(entry)
 	if entry.harvestPrompt then
 		entry.harvestPrompt.Enabled = entry.farm.planted and entry.farm.ready
 	end
+	if entry.waterPrompt then
+		entry.waterPrompt.Enabled = entry.farm.planted and not entry.farm.ready and not entry.farm.watered
+	end
 end
 
 local function setCropsVisible(entry, visible)
 	for _, descendant in ipairs(entry.model:GetDescendants()) do
 		if descendant:IsA("BasePart") and descendant.Name == "Crop" then
 			descendant.Transparency = visible and 0 or 1
+		end
+	end
+end
+
+-- Growth-stage visuals: stage 0 hidden, 1 sprouting (55% size), 2 full.
+local function refreshCropStage(entry)
+	if not entry.cropParts then
+		return
+	end
+	local farm = entry.farm
+	local stage = 0
+	if farm and farm.planted then
+		local growSeconds = FarmingMath.effectiveGrowSeconds(FARM_GROW_SECONDS, farm.watered)
+		stage = FarmingMath.growthStage(os.clock() - farm.plantedAt, growSeconds)
+	end
+	if farm then
+		farm.stage = stage
+	end
+	for _, crop in ipairs(entry.cropParts) do
+		if stage == 0 then
+			crop.part.Transparency = 1
+		else
+			crop.part.Transparency = 0
+			local scale = stage == 1 and 0.55 or 1
+			crop.part.Size = crop.size * scale
 		end
 	end
 end
@@ -203,27 +232,57 @@ local function registerPrompts(entry)
 			end
 		end)
 	elseif def.Id == "farm_plot" then
-		entry.plantPrompt = addPrompt(entry, "PlantPrompt", "Plant Berries", def.Name, 0.5, function(player)
+			entry.plantPrompt = addPrompt(entry, "PlantPrompt", "Plant Berries", def.Name, 0.5, function(player)
 			if not inRange(player, entry) or entry.farm.planted then
 				return
 			end
-			if InventoryService.RemoveItemById(player, "berry", 1) >= 1 then
+			-- Seeds preferred, berries as fallback planting stock.
+			local plantedItem = nil
+			if InventoryService.RemoveItemById(player, "seeds", 1) >= 1 then
+				plantedItem = "seeds"
+			elseif InventoryService.RemoveItemById(player, "berry", 1) >= 1 then
+				plantedItem = "berry"
+			end
+			if plantedItem then
 				entry.farm.planted = true
 				entry.farm.ready = false
+				entry.farm.watered = false
 				entry.farm.plantedAt = os.clock()
-				setCropsVisible(entry, true)
+				refreshCropStage(entry)
 				entry.model:SetAttribute("CropReady", false)
 				refreshFarmPrompts(entry)
 			end
+		end)
+		entry.waterPrompt = addPrompt(entry, "WaterPrompt", "Water Crops", def.Name, 0.5, function(player)
+			if not inRange(player, entry) or not entry.farm.planted or entry.farm.ready or entry.farm.watered then
+				return
+			end
+			local now = os.clock()
+			local elapsed = math.max(0, now - entry.farm.plantedAt)
+			entry.farm.watered = true
+			entry.farm.plantedAt = now - elapsed / 2 -- remaining time halves
+			refreshCropStage(entry)
+			refreshFarmPrompts(entry)
 		end)
 		entry.harvestPrompt = addPrompt(entry, "HarvestPrompt", "Harvest", def.Name, 0.5, function(player)
 			if not inRange(player, entry) or not entry.farm.ready then
 				return
 			end
-			if InventoryService.CanFit(player, "berry", 3) and InventoryService.AddItemForPlayer(player, "berry", 3) then
+			local seedBonus = Random.new():NextNumber() < 0.5
+			if not InventoryService.CanFit(player, "berry", 3) then
+				return
+			end
+			if seedBonus and not InventoryService.CanFit(player, "seeds", 1) then
+				seedBonus = false
+			end
+			if InventoryService.AddItemForPlayer(player, "berry", 3) then
+				if seedBonus then
+					InventoryService.AddItemForPlayer(player, "seeds", 1)
+				end
 				entry.farm.planted = false
 				entry.farm.ready = false
-				setCropsVisible(entry, false)
+				entry.farm.watered = false
+				refreshCropStage(entry)
 				entry.model:SetAttribute("CropReady", false)
 				refreshFarmPrompts(entry)
 			end
@@ -249,6 +308,14 @@ local function buildStructure(entry)
 	model.Parent = ensureFolder()
 	entry.model = model
 	entry.rootPart = main
+	if entry.farm then
+		entry.cropParts = {}
+		for _, descendant in ipairs(model:GetDescendants()) do
+			if descendant:IsA("BasePart") and descendant.Name == "Crop" then
+				table.insert(entry.cropParts, { part = descendant, size = descendant.Size })
+			end
+		end
+	end
 	registerPrompts(entry)
 	return model
 end
@@ -341,7 +408,8 @@ local function attemptPlace(player, rawId, rawPosition, rawYaw)
 		model = nil,
 		rootPart = nil,
 		storage = def.Id == "storage_box" and {} or nil,
-		farm = def.Id == "farm_plot" and { planted = false, ready = false, plantedAt = 0 } or nil,
+		farm = def.Id == "farm_plot" and { planted = false, ready = false, plantedAt = 0, watered = false, stage = 0 } or nil,
+		cropParts = nil,
 		plantPrompt = nil,
 		harvestPrompt = nil,
 	}
@@ -393,11 +461,14 @@ function BuildingService.Init(placeRemote)
 		while true do
 			task.wait(1)
 			for _, entry in ipairs(structures) do
-				if entry.farm and entry.farm.planted and not entry.farm.ready
-					and (os.clock() - entry.farm.plantedAt) >= FARM_GROW_SECONDS then
-					entry.farm.ready = true
-					entry.model:SetAttribute("CropReady", true)
-					refreshFarmPrompts(entry)
+				if entry.farm and entry.farm.planted then
+					local growSeconds = FarmingMath.effectiveGrowSeconds(FARM_GROW_SECONDS, entry.farm.watered)
+					if not entry.farm.ready and FarmingMath.isReady(os.clock() - entry.farm.plantedAt, growSeconds) then
+						entry.farm.ready = true
+						entry.model:SetAttribute("CropReady", true)
+						refreshFarmPrompts(entry)
+					end
+					refreshCropStage(entry)
 				end
 			end
 		end

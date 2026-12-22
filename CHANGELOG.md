@@ -1,5 +1,12 @@
 # CHANGELOG.md — The Forgotten Forest
 
+## 2026-12-16 — Phase 10: Food, cooking, farming and fishing (implemented on disk; Studio apply pending)
+
+- Pond: WorldGenerationService carves+fills a seeded pond (55–85 studs from camp, `PondX/Y/Z` attributes, vegetation/landmark avoidance). `FishingService` builds the dock: rod-gated prompt, 3–7 s timed catch revalidated server-side, raw_fish with 10% golden_fish.
+- Cooking: cooked_fish and cooked_meat at campfire tier 1, berry-meat stew at cooking-station tier 3; cooked foods restore hunger + heal (UseItem now applies food AND heal). New items: raw_fish, cooked_fish, stew, seeds, fishing_rod, golden_fish.
+- Farming: growth stages (hidden→sprout→full via pure `FarmingMath`), Water prompt halves remaining grow time, seeds preferred for planting with berry fallback, harvest returns berries ×3 + 50% seed.
+- Headless `phase10_test.lua` + all suites green; place builds. Applying to the open Studio was interrupted when the instance became MCP-unresponsive mid-edit (user Play session untouched, no restart per KI-12) — re-apply/verify when responsive; live checks on next Play.
+
 ## 2026-12-16 — Phase 9: Crafting and base building (implemented; live check on next Play)
 
 - `RecipeDefinitions` + `CraftingService`: tier-gated crafting (T1 lit campfire: axe/torch/bandage; T2 bench: spear/bow; T3 cooking station: cooked_meat), server-validated affordability/capacity with atomic deduct+grant; pure `CraftingMath`.

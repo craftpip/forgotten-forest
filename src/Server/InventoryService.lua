@@ -157,15 +157,16 @@ function InventoryService.Init(remotes)
 		if not def then
 			return
 		end
+		-- Food and healing both apply (cooked meals do both); the item
+		-- is consumed only if at least one effect succeeded.
+		local applied = false
+		if def.FoodValue and def.FoodValue > 0 then
+			applied = SurvivalService.AddHunger(player, def.FoodValue) ~= nil or applied
+		end
 		if def.HealValue and def.HealValue > 0 then
-			if not SurvivalService.Heal(player, def.HealValue) then
-				return
-			end
-		elseif def.FoodValue and def.FoodValue > 0 then
-			if SurvivalService.AddHunger(player, def.FoodValue) == nil then
-				return
-			end
-		else
+			applied = SurvivalService.Heal(player, def.HealValue) or applied
+		end
+		if not applied then
 			return
 		end
 		InventoryMath.removeFromSlot(state.Inv, index, 1)

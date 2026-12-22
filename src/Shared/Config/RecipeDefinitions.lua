@@ -58,11 +58,39 @@ local RecipeDefinitions = {
 	cooked_meat = {
 		Id = "cooked_meat",
 		Name = "Cooked Meat",
-		Tier = 3,
+		Tier = 1,
 		Cost = {
 			{ Id = "raw_meat", Count = 1 },
 		},
 		Result = { Id = "cooked_meat", Count = 1 },
+	},
+	cooked_fish = {
+		Id = "cooked_fish",
+		Name = "Cooked Fish",
+		Tier = 1,
+		Cost = {
+			{ Id = "raw_fish", Count = 1 },
+		},
+		Result = { Id = "cooked_fish", Count = 1 },
+	},
+	stew = {
+		Id = "stew",
+		Name = "Berry Meat Stew",
+		Tier = 3,
+		Cost = {
+			{ Id = "raw_meat", Count = 1 },
+			{ Id = "berry", Count = 2 },
+		},
+		Result = { Id = "stew", Count = 1 },
+	},
+	fishing_rod = {
+		Id = "fishing_rod",
+		Name = "Fishing Rod",
+		Tier = 2,
+		Cost = {
+			{ Id = "stick", Count = 4 },
+		},
+		Result = { Id = "fishing_rod", Count = 1 },
 	},
 }
 

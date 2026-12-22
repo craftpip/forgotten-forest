@@ -72,6 +72,8 @@ crafting_service_src = read_src("Server/CraftingService.lua")
 building_service_src = read_src("Server/BuildingService.lua")
 build_client_src = read_src("BuildClient.client.lua")
 craft_client_src = read_src("CraftClient.client.lua")
+farming_math_src = read_src("Shared/Utilities/FarmingMath.lua")
+fishing_service_src = read_src("Server/FishingService.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -155,7 +157,8 @@ shared_children = folder_item(
     + script_item("RBX62", "ModuleScript", "CampfireMath", campfire_math_src)
     + script_item("RBX69", "ModuleScript", "CombatMath", combat_math_src)
     + script_item("RBX73", "ModuleScript", "PerceptionMath", perception_math_src)
-    + script_item("RBX79", "ModuleScript", "CraftingMath", crafting_math_src),
+    + script_item("RBX79", "ModuleScript", "CraftingMath", crafting_math_src)
+    + script_item("RBX86", "ModuleScript", "FarmingMath", farming_math_src),
 )
 
 replicated_storage_children = (
@@ -195,7 +198,8 @@ server_script_children = folder_item(
     + script_item("RBX74", "ModuleScript", "StalkerService", stalker_service_src)
     + script_item("RBX75", "ModuleScript", "EncounterService", encounter_service_src)
     + script_item("RBX80", "ModuleScript", "CraftingService", crafting_service_src)
-    + script_item("RBX81", "ModuleScript", "BuildingService", building_service_src),
+    + script_item("RBX81", "ModuleScript", "BuildingService", building_service_src)
+    + script_item("RBX87", "ModuleScript", "FishingService", fishing_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">

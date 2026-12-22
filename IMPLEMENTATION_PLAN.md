@@ -71,9 +71,9 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 - [x] Data-driven recipes T1–T3 (T4/T5 content deferred), CraftingService validation (station tier/materials/capacity, atomic)
 - [x] BuildingService: client ghost preview/rotate, server validation (distance/ground/overlap/campsite+pit protection/affordability), dismantle full refunds, functional bed/storage/farm/stations. Structure health/repair, grid snapping, and a numeric build limit arrive with later balance/performance passes
 
-## Phase 10 — Food, cooking, farming, fishing
+## Phase 10 — Food, cooking, farming, fishing (IMPLEMENTED on disk 2026-12-16; Studio apply/live pending)
 
-- Foods + hunger/buffs, campfire/station cooking, farm plots (plant/water/grow/harvest), fishing zones/rods/catches.
+- [x] Foods + hunger/heal values, campfire/station cooking recipes (cooked fish/meat T1, stew T3), farm plots with growth stages/watering/seed recovery, fishing pond + dock + rod + timed catches (raw/golden fish). Mushroom/vegetable food sources and hunger *buffs* beyond heal values arrive with biomes/content phases
 
 ## Phase 11 — Exploration + progression
 

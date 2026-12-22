@@ -35,7 +35,7 @@ for id, recipe in pairs(Recipes) do
 	end
 	check(costsOk, id .. " costs reference real items")
 end
-check(Recipes.axe.Tier == 1 and Recipes.spear.Tier == 2 and Recipes.cooked_meat.Tier == 3, "tier progression campfire->bench->cooking station")
+check(Recipes.axe.Tier == 1 and Recipes.spear.Tier == 2 and Recipes.stew.Tier == 3, "tier progression campfire->bench->cooking station")
 check(Defs.bandage.HealValue ~= nil and Defs.bandage.HealValue > 0, "bandage heals")
 check(Defs.torch.Category == "Utility", "torch is utility (light source)")
 

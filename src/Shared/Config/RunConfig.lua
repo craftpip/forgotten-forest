@@ -91,6 +91,9 @@ RunConfig.WorldGen = {
 	RockAttemptsPerChunk = 3,
 	BushAttemptsPerChunk = 5,
 	StarterResourceRadius = 170,
+	PondMinDistance = 55, -- fishing pond ring from campsite center
+	PondMaxDistance = 85,
+	PondRadius = 12,
 	MinStarterTrees = 20, -- validation: reachable starting wood/cover
 	GenerationYieldEveryColumns = 800,
 }
@@ -233,6 +236,15 @@ RunConfig.Horror = {
 	DetectionPursue = 0.8,
 	EncounterMinIntervalSeconds = 45,
 	EncounterMaxIntervalSeconds = 75,
+}
+
+-- Fishing (Phase 10). Prompt-hold at the pond dock starts a timed
+-- catch; the server revalidates rod possession, alive state, and
+-- distance when the catch lands. Golden fish is a rare catch.
+RunConfig.Fishing = {
+	MinWaitSeconds = 3,
+	MaxWaitSeconds = 7,
+	GoldenChance = 0.1,
 }
 
 return RunConfig
