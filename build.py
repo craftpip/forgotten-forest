@@ -77,6 +77,8 @@ fishing_service_src = read_src("Server/FishingService.lua")
 loot_defs_src = read_src("Shared/Config/LootDefinitions.lua")
 loot_service_src = read_src("Server/LootService.lua")
 map_client_src = read_src("MapClient.client.lua")
+quest_service_src = read_src("Server/QuestService.lua")
+quest_client_src = read_src("QuestClient.client.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -204,7 +206,8 @@ server_script_children = folder_item(
     + script_item("RBX80", "ModuleScript", "CraftingService", crafting_service_src)
     + script_item("RBX81", "ModuleScript", "BuildingService", building_service_src)
     + script_item("RBX87", "ModuleScript", "FishingService", fishing_service_src)
-    + script_item("RBX89", "ModuleScript", "LootService", loot_service_src),
+    + script_item("RBX89", "ModuleScript", "LootService", loot_service_src)
+    + script_item("RBX91", "ModuleScript", "QuestService", quest_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
@@ -284,6 +287,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">MapClient</string>
 					<ProtectedString name="Source"><![CDATA[{map_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX92">
+				<Properties>
+					<string name="Name">QuestClient</string>
+					<ProtectedString name="Source"><![CDATA[{quest_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>

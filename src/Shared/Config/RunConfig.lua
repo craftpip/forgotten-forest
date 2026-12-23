@@ -247,6 +247,16 @@ RunConfig.Fishing = {
 	GoldenChance = 0.1,
 }
 
+-- Rescues (MASTER_PLAN Phase 12): four survivors held at landmarks,
+-- each guarded by wolves; bandage to stabilize, escort to campfire.
+RunConfig.Quests = {
+	SurvivorCount = 4,
+	GuardWolvesPerSurvivor = 2,
+	RescueBandageItem = "bandage",
+	DeliveryRadius = 18, -- studs from campfire pit that counts as rescued
+	FollowSpeed = 15,
+}
+
 -- Loot containers (Phase 11/14): guaranteed item(s) plus weighted rolls.
 -- Respawn resets containers at dawn.
 RunConfig.Loot = {

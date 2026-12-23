@@ -217,7 +217,7 @@ local function runAI(animal)
 		local nearest = nearestPlayer(root.Position)
 		local recentlyHurt = (os.clock() - animal.lastDamagedAt) < 5
 
-		if animal.species == "wolf" and nearest and not recentlyHurt then
+		if animal.species == "wolf" and nearest and nearest.distance <= A.WolfAggroRadius and not recentlyHurt then
 			-- Hunt: keep distance; bite inside attack range on cooldown.
 			local targetPos = nearest.root.Position
 			local dist = nearest.distance
@@ -264,7 +264,7 @@ local function runAI(animal)
 	end
 end
 
-function AnimalService.SpawnAnimal(species)
+local function spawnAnimalAtInternal(species, position)
 	local generated = workspace:FindFirstChild("GeneratedWorld")
 	if not generated then
 		return nil
@@ -275,22 +275,6 @@ function AnimalService.SpawnAnimal(species)
 	generated:SetAttribute("AnimalSpawnCounter", spawnCounter)
 	local stream = WorldGen.Stream.Encounters
 	local rng = Random.new(WorldGen.chunkStreamSeed(worldSeed, spawnCounter * 7 % 97, spawnCounter * 13 % 89, stream))
-
-	local position = nil
-	for _ = 1, 40 do
-		local angle = rng:NextNumber(0, math.pi * 2)
-		local dist = rng:NextNumber(A.SpawnMinDistance, A.SpawnMaxDistance)
-		local x = math.cos(angle) * dist
-		local z = math.sin(angle) * dist
-		local ground = groundPosition(x, z)
-		if ground then
-			position = ground + Vector3.new(0, 3, 0)
-			break
-		end
-	end
-	if not position then
-		return nil
-	end
 
 	local model, humanoid, root = buildAnimal(species, position, rng:NextNumber(0, math.pi * 2))
 	local animal = {
@@ -319,6 +303,25 @@ function AnimalService.SpawnAnimal(species)
 		runAI(animal)
 	end)
 	return animal
+end
+
+-- Spawn at an explicit position (quest guards, companions). Position
+-- should already include any height offset above ground.
+function AnimalService.SpawnAnimalAt(species, position)
+	return spawnAnimalAtInternal(species, position)
+end
+
+function AnimalService.SpawnAnimal(species)
+	local rng = Random.new()
+	for _ = 1, 40 do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local dist = rng:NextNumber(A.SpawnMinDistance, A.SpawnMaxDistance)
+		local ground = groundPosition(math.cos(angle) * dist, math.sin(angle) * dist)
+		if ground then
+			return spawnAnimalAtInternal(species, ground + Vector3.new(0, 3, 0))
+		end
+	end
+	return nil
 end
 
 function AnimalService.Init()
