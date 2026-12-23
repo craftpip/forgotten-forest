@@ -13,9 +13,18 @@ local function finiteInt(value, fallback)
 	return math.floor(value)
 end
 
+local function clampInt(value, lo, hi)
+	if value < lo then
+		return lo
+	elseif value > hi then
+		return hi
+	end
+	return value
+end
+
 function CampaignMath.advanceFor(rescuedSurvivors, uniqueBedTiers)
-	local rescued = math.clamp(finiteInt(rescuedSurvivors, 0), 0, 4)
-	local beds = math.clamp(finiteInt(uniqueBedTiers, 0), 0, 4)
+	local rescued = clampInt(finiteInt(rescuedSurvivors, 0), 0, 4)
+	local beds = clampInt(finiteInt(uniqueBedTiers, 0), 0, 4)
 	local advance = 1 + rescued + beds
 	if advance > 9 then
 		return 9
