@@ -14,8 +14,16 @@ Rules: never mark a test passed without running it. Distinguish **headless** (lu
 8. `lua5.4 tests/phase8_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 9. `lua5.4 tests/phase9_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
 10. `lua5.4 tests/phase10_test.lua` → must end with `ALL CHECKS PASSED`, exit 0.
-11. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
-12. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
+11. `lua5.4 tests/phase11_test.lua` → `ALL CHECKS PASSED`
+12. `lua5.4 tests/phase12_test.lua` → `ALL CHECKS PASSED`
+13. `lua5.4 tests/phase13_test.lua` → `ALL CHECKS PASSED`
+14. `lua5.4 tests/phase14_test.lua` → `ALL CHECKS PASSED`
+15. `lua5.4 tests/phase15_test.lua` → `ALL CHECKS PASSED`
+16. `lua5.4 tests/phase16_test.lua` → `ALL CHECKS PASSED`
+17. `lua5.4 tests/phase17_test.lua` → `ALL CHECKS PASSED`
+18. `lua5.4 tests/phase20_test.lua` → `ALL CHECKS PASSED`
+19. `python3 build.py` → writes `ForgottenForest.rbxlx`, XML must parse (build fails otherwise).
+20. Studio Play (F5 or MCP playtest): zero console errors/warnings from game scripts; screenshot shows world + HUD; stop play and confirm Edit opens cleanly.
 
 ## Regression — inherited movement (must pass after every phase)
 
@@ -111,3 +119,7 @@ Headless `phase7_test.lua` passes (weapon defs/config, cone/target selection inc
 ## Phase 10 results (2026-12-16) — headless only so far
 
 `phase10_test.lua` passes headless (food chain values/tiers, growth stages, watering halving, fishing config). **Studio application/live checks pending**: the open instance became MCP-unresponsive during the WorldGen pond edit (user Play session left untouched; no restart per KI-12). When responsive: verify/re-apply Phase 10 Edit scripts (check for partial WorldGen edit), then on next Play: fish a catch at the pond, cook fish/meat at campfire, stew at station, farm plant→water→harvest with seed return.
+
+## Phases 11–17 + 20/21 results (2026-12-16) — headless only
+
+Per-phase headless suites pass (`phase11` zones/loot refs, `phase12` rescue config, `phase13` raid/dungeon/structure-health config, `phase14` weather pick/multipliers, `phase15` trade refs, `phase16` campaign formula/bands, `phase17` classes/kits/XP/discount, `phase20` budgets) alongside all prior suites (18 total). **No live Studio verification yet for any of these phases** (instance MCP-unresponsive since Phase 10 application; KI-12 forbids agent restart). Live checklist on next responsive session + Play: loot a POI crate, discover POI on map, rescue escort, survive a raid night, enter bunker + boss slam dodge, weather change + supply drop landing, trade with wanderer, tame/follow rabbit, campaign day advance at dawn (fast cycle), class select + one passive spot-check (lumberjack wood bonus).

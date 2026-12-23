@@ -93,3 +93,15 @@
 - Established a clean git baseline (initial commit, no remote).
 
 No gameplay code was changed in Phase 0. No survival systems implemented (Phase 1+).
+
+## 2026-12-16 — Phases 11–17 + 20/21-lite: exploration through classes (disk-implemented)
+
+- **11 Exploration:** zone materials by distance, weighted loot containers at POIs (dawn respawn) + discovery attributes, schematic map + compass client.
+- **12 Rescues:** four guarded survivors at landmarks; bandage stabilization, pathfinding escort to campfire increments `RescuedSurvivors`; objective banner client. AnimalService gains SpawnAnimalAt + wolf aggro-range gate.
+- **13 Raids/dungeon/boss:** sunset-warned bandit raids (players/structures, structure health), sealed bunker dungeon with Corrupted Alpha boss (telegraphed slam) and guaranteed loot.
+- **14 Weather/events:** daily weighted weather driving client fog/rain and campfire burn multipliers; parachute supply drops become loot containers.
+- **15 Trading/companions:** campfire wanderer with daily-reset validated trades; rabbit taming (berry, follow/stay, catch-up teleport, no meat from companions).
+- **16 Campaign:** advance formula (1 + rescues + bed tiers, cap 9) applied per completed night in GameRunService, difficulty bands, Victory → Endless Mode, optional hardcore durations.
+- **17 Classes:** nine classes with starter kits, session XP/levels, and passive hooks in their owning services.
+- **20-lite/21-lite:** settings client (mouse sensitivity, reduced-effects honored by HorrorClient) and performance budgets in config.
+- Each phase committed/pushed separately with headless tests (suites ×18 total green). **Studio application/live verification for Phases 10–17/20 pending** — open instance MCP-unresponsive since Phase 10 application; no restart performed (KI-12).

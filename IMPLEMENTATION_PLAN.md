@@ -75,56 +75,57 @@ Derived from MASTER_PLAN.md (phases 0–22 + MVP §23). BALANCING.md is the sour
 
 - [x] Foods + hunger/heal values, campfire/station cooking recipes (cooked fish/meat T1, stew T3), farm plots with growth stages/watering/seed recovery, fishing pond + dock + rod + timed catches (raw/golden fish). Mushroom/vegetable food sources and hunger *buffs* beyond heal values arrive with biomes/content phases
 
-## Phase 11 — Exploration + progression
+## Phase 11 — Exploration and progression (IMPLEMENTED on disk 2026-12-16; Studio live pending)
 
-- Lightweight map (fog of war, markers, compass, waypoints), weighted loot tables with guaranteed mandatory items, biomes 2–6 content.
+- [x] Schematic world map (player/camp/discovered POI markers, fog by discovery radius) + compass; weighted loot tables with guaranteed drops per container type (dawn respawn); zone materials by distance (zones 1–6 boundaries in pure WorldGen). Biome *content* (distinct assets/hazards per zone beyond materials) remains incremental with later content phases
 
-## Phase 12 — Rescues + story (4 survivors)
+## Phase 12 — Rescues + story (IMPLEMENTED on disk; live pending)
 
-- Clue → location → encounter → unlock → escort → confirm flow; NPC pathfinding/stuck recovery; survivor camp contributions; documents/radio/posters lore. All rescues guaranteed per world.
+- [x] Four rescues (guarded survivors at landmarks): clue/objective flow, guard wolves, bandage stabilization, pathfinding escort with stuck-safe repathing, campfire delivery + campaign credit. Survivor camp contributions/XP-season rewards beyond campaign credit deferred
 
-## Phase 13 — Raids, dungeons, bosses
+## Phase 13 — Raids, dungeons and bosses (IMPLEMENTED on disk; live pending)
 
-- Original faction roles, budgeted camp raids with warnings, dungeon templates, multi-phase telegraphed bosses, multiplayer scaling by budget (not HP sponges).
+- [x] Sunset-warned night raids (bandits vs players/structures with structure health); one bunker dungeon (hatch teleport in/out, pillars, guaranteed loot); Corrupted Alpha boss with telegraphed slam + dawn reset. More dungeon templates/boss phases deferred
 
-## Phase 14 — Weather + world events
+## Phase 14 — Weather + world events (IMPLEMENTED on disk; live pending)
 
-- Weather set (rain/storm/fog/wind/snow/heat) affecting visibility/fire/fuel/enemies/movement; event scheduler with cooldowns + mutual exclusion (drops, merchants, transmissions, migrations, anomalies, raids…).
+- [x] Daily weighted weather (clear/rain/fog/wind/storm) with client rain/fog effects and campfire burn multipliers; supply-drop events landing as loot containers. Merchant arrivals are the Phase 15 wanderer (permanent); meteor/raid-event mutual exclusion is implicit via the director cadence
 
-## Phase 15 — Trading + companions
+## Phase 15 — Trading + companions (IMPLEMENTED on disk; live pending)
 
-- Travelling merchants (rotating stock, server-validated trades, progression gates); taming/feeding/following/defending companions with caps + stuck recovery.
+- [x] Wanderer merchant with daily-reset validated trades (menu client); rabbit taming with berry cost, Follow/Stay toggle, catch-up teleport, companion limits (Beastmaster 2). Companion healing/recovery beyond following deferred
 
-## Phase 16 — 99-night campaign
+## Phase 16 — Complete 99-night campaign (IMPLEMENTED on disk; live pending)
 
-- Separate counters (physical nights, campaign day, rescues, unique beds, fire level, objectives, duration); advance = 1 + rescues + unique bed tiers (max 9, once per completed night, no skipped triggers); difficulty bands 1–5/6–15/16–30/31–50/51–75/76–98/99; victory endings + endless mode; hardcore after normal balancing.
+- [x] Separate counters (physical nights, campaign day, rescues, bed tiers, endless nights); advance = 1 + rescues + bed tiers (cap 9) once per completed night; difficulty bands; Victory at ≥99 with Basic/CompleteRescue endings → Endless Mode; optional HardcoreEnabled duration modifiers (enemy/resource modifiers deferred)
 
-## Phase 17 — Classes + permanent progression
+## Phase 17 — Classes + permanent progression (IMPLEMENTED on disk; persistence pending Phase 19)
 
-- 9 classes (starting kit/passives/upgrades, completable free); permanent unlocks/XP/achievements/cosmetics/records kept separate from run inventory. No monetization without approval.
+- [x] Nine classes with starting kits, one-time selection, session XP/levels, passive hooks in owning services. Permanent (cross-session) class/XP persistence arrives with Phase 19 DataStores
 
-## Phase 18 — Lobby + multiplayer sessions
+## Phase 18 — Lobby + multiplayer sessions **[BLOCKED — needs user authorization + published two-place experience]**
 
-- Requires authorization + a published two-place experience. Lobby (party, difficulty, class, ready), TeleportService reserved servers with one run identity, MemoryStore only if cross-server coordination is needed; scaling by eligible player count; teleport/disconnect/rejoin/shutdown failure handling.
+- [ ] Lobby place, party flow, TeleportService reserved servers (same run identity), scaling/failure handling. Architecture already supports shared authoritative state; live teleport cannot be tested in Studio playtests
 
-## Phase 19 — Saving + persistence
+## Phase 19 — Saving and persistence **[BLOCKED — needs user authorization for DataStore/production access]**
 
-- ProfileData (classes/XP/achievements/cosmetics/settings/records) + RunData (seed/generator version, counters, fire, inventories, structures, storage, depleted nodes, loot, rescues, quests, companions) as compact serialized data; reconstruct from seed + modifications.
-- Autosave at dawn + objectives + periodic + clean exit/shutdown; DataStoreService with retries/budgets, UpdateAsync, session locking, dev/prod separation. Never enable Studio prod-data access without authorization.
+- [ ] Profile + run DataStores (seed-reconstruction, UpdateAsync, session locking, dev/prod split). Do not enable Studio production-data access without approval; in-memory session state only until then
 
-## Phase 20 — UI, sound, visual identity
+## Phase 20 — UI, sound and visual identity (LITE done; full pass pending)
 
-- Full HUD (health/hunger/stamina/day/cycle time/hotbar/prompts/objective/fire/status/raid warnings) + all menus (inventory/craft/map/build/merchant/class/party/settings/spectator/death/victory/stats), responsive + safe-area + gamepad/touch navigation.
-- Low-poly art pass, spatial audio (footsteps/wildlife/monster/fire/wind/thunder/gather/combat/anomalies) with non-audio redundancy; accessibility settings (sensitivity, shake/flash/bob reduction, volume, subtitles, UI scale, horror presentation); content-maturity questionnaire before release.
+- [x] Settings client (mouse sensitivity, reduced-effects honored by HorrorClient); gameplay HUDs exist per system (health via engine + hunger/stamina bars, hotbar, build/craft/map/class/merchant panels)
+- [ ] Full audio pass (spatial populating, campfire/wind/thunder/monster mixes), art-direction polish (spawn platform patchiness, uniform trees), accessibility beyond reduced vignette, content-maturity questionnaire before release
 
-## Phase 21 — Security + performance
+## Phase 21 — Security and performance (budgets set; device work pending)
 
-- Exploit battery (plan §21 list) with sprint-34/slide-aware movement validation; perf budgets (≥30 FPS low-end mobile, ≈60 PC, no generation stalls, stable memory); event-driven logic, throttled AI, spatial partitioning, pooling only where measured, streaming/LOD tuning, connection cleanup.
+- [x] Server validation patterns already enforced per-system since Phase 1 (types/ranges/distance/cooldowns/rate limits/ownership); `RunConfig.Performance` budgets recorded
+- [ ] Device profiling (mobile FPS/memory), replication/RemoteEvent volume review, movement cross-checks (server speed/state validation) — needs hardware + profiling sessions
 
-## Phase 22 — Testing + release
+## Phase 22 — Testing and release **[BLOCKED at publish step — needs user authorization]**
 
-- Full suites from plan §22 (100+ seeds, 1/2/5-player, platform, survival, persistence); Studio-only dev tools (seed/regenerate/skip time/resources/spawn enemies/weather/raid/AI-state inspect/perf stats) disabled in published builds; private test publish only with authorization.
+- [x] Per-phase headless + Studio regression habit established (TEST_PLAN.md)
+- [ ] 100-seed generation sweep, 1/2/5-player runs, platform matrix, persistence suite, dev-tools pass (seed/time/resource/debug commands), private test publish — pending Phases 18/19 + authorization
 
-## MVP vertical slice (plan §23 — target before breadth)
+## MVP vertical slice (plan §23) status
 
-Independent copy ✓ → movement ✓ → switchable camera · basic kb/touch/controller · one biome · campsite · day/night · health/hunger/stamina · inventory/hotbar · chop wood · basic food · campfire+fuel · one crafting station · one melee weapon · one hostile animal · one supernatural night creature · basic stealth · death/restart · shared state for multiple test clients · 5-night prototype campaign. No advanced biomes/classes/monetization/bosses/big crafting catalogs before this works.
+Independent copy ✓ · movement ✓ · switchable camera ✓ · keyboard/touch/gamepad bindings (hardware untested) · one biome ✓ (zones tinted) · campsite ✓ · day/night ✓ · health/hunger/stamina ✓ · inventory/hotbar ✓ · tree chopping ✓ · wood gathering ✓ · basic food ✓ · campfire lighting/fuel ✓ · crafting stations ✓ · melee weapons ✓ · hostile animals ✓ · supernatural night creature ✓ · basic stealth ✓ (noise vs stalker) · death/restart ✓ (downed/bleed-out) · shared state for multiple test clients (single-client verified; 2-client pending KI-11) · 5-night prototype campaign (campaign logic ✓, needs a live 5-night soak) — **MVP feature-complete on disk; live soak + 2-client + device tests remain.**

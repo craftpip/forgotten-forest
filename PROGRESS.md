@@ -1,16 +1,25 @@
 # PROGRESS.md — The Forgotten Forest
 
-Last updated: 2026-12-16 (Phase 10 implemented on disk; Studio Edit application interrupted by unresponsive MCP — retry when responsive)
+Last updated: 2026-12-16 (Phases 11-17 + 20/21-lite implemented on disk; Studio application/live checks pending responsiveness)
 
 Status legend: `[ ]` Not started · `[~]` In progress · `[x]` Implemented and verified · `[!]` Blocked
 
 ## Current phase
 
-**Phase 10 — Food, cooking, farming and fishing: IMPLEMENTED on disk (headless-verified); Studio application interrupted by unresponsive MCP.**
-Pond + dock fishing, campfire/station cooking recipes, farm growth stages/watering/seed recovery. Retry Studio application + live checks when Studio responds again (no restart per KI-12). Phase 9 (crafting/building) is applied in Studio Edit and loads on next Play.
+**Phases 11–17 implemented on disk** (exploration/map/loot, rescues, raids/dungeon/boss, weather/events, merchant/companions, 99-night campaign logic, classes) **+ Phase 20-lite settings & Phase 21 budgets**. All headless-verified (18 suites), each phase committed + pushed separately. **Studio application/live verification for Phases 10–17 is pending** — the open instance became MCP-unresponsive during Phase 10 application and has not recovered; per KI-12 the agent does not restart it. Phases 18 (lobby/teleport), 19 (DataStore persistence), 22 (release) require user authorization/publishing and are blocked.
 
 ## Completed phases
 
+- [~] **Phases 11–17 + 20/21-lite (disk-implemented; Studio apply/live pending responsiveness)**
+  - **11 Exploration:** zone materials by distance (pure `zoneForDistance`), `LootService` POI crates (guaranteed+weighted rolls, dawn respawn) + POI discovery attrs, `MapClient` schematic map (player/camp/discovered markers) + compass.
+  - **12 Rescues:** `QuestService` — 4 named survivors at landmarks, 2 wolf guards each (AnimalService aggro-range fix + SpawnAnimalAt), bandage stabilization, pathfinding escort, campfire delivery increments `RescuedSurvivors`; `QuestClient` objective banner.
+  - **13 Raids/dungeon/boss:** `RaidService` sunset-warned night bandit raids vs players/structures (structure health in BuildingDefinitions + `DamageStructure`); `DungeonService` sealed bunker (hatch/lab prompts, loot cache) + Corrupted Alpha boss (bite + telegraphed slam, dawn reset).
+  - **14 Weather/events:** `WeatherService` daily weighted weather (GameRun attrs), campfire burn multipliers (rain 1.5×/storm 2×), parachute supply drops landing as loot containers; `WeatherClient` rain particles + fog caps.
+  - **15 Trading/companions:** `MerchantService` wanderer (daily-reset trades validated server-side) + `MerchantClient` menu; rabbit taming (berry, Follow/Stay, teleport catch-up, Beastmaster limit 2), companions drop no meat.
+  - **16 Campaign:** pure `CampaignMath` (advance 1+rescues+beds cap 9, bands, victory ≥99) wired into GameRunService (live RescuedSurvivors/bed counts, Victory→Endless with counter, EndingType, optional HardcoreEnabled duration modifiers).
+  - **17 Classes:** 9 classes (`ClassDefinitions`), one-time `SelectClass` with starter kits, session XP/levels (`ClassService`/`ClassMath`), passive hooks in owning services (lumberjack/scout/hunter/medic/engineer/farmer/beastmaster/defender), `ClassClient` menu.
+  - **20-lite/21-lite:** `SettingsClient` (mouse sensitivity, reduced-effects honored by HorrorClient), `RunConfig.Performance` budgets. Full audio/art/device profiling remain.
+  - Each phase: separate git commit + push, headless suite per phase (phase11–17/20 tests), place builds. **No Studio live verification yet for 10–17/20** (instance unresponsive; KI-12).
 - [~] **Phase 10 — Food, cooking, farming and fishing** (implemented on disk; Studio apply/live pending responsiveness)
   - Pond carved/filled by WorldGenerationService (seeded ring 55–85 studs, `PondX/Y/Z` attrs, vegetation/landmark avoidance); `FishingService` dock prompt: fishing rod required, 3–7 s timed catch revalidated server-side (alive/distance/rod/capacity), raw_fish + 10% golden_fish.
   - Cooking: cooked_fish + cooked_meat at campfire tier 1, stew at cooking station tier 3; cooked foods restore hunger + small heal (UseItem applies food AND heal).
@@ -243,4 +252,4 @@ See KNOWN_ISSUES.md (KI-01 … KI-10). Headlines: plan terminology vs. source be
 
 ## Next recommended task
 
-**First: finish Phase 10 Studio application + live checks** (when Studio MCP is responsive again — do not restart the app, KI-12): verify/re-apply WorldGen pond, BuildingService farm, InventoryService use-both, Bootstrap edits and new FarmingMath/FishingService scripts in Edit; then on next Play: fish at pond (rod from bench crafting), cook fish/meat at campfire, stew at cooking station, farm plant→water→harvest with seed return. Then **Phase 11 — Exploration and progression**: lightweight map with fog of war, weighted loot tables, biomes 2–6 content gates. Carry-overs: Phase 8 campfire-repel/cue captures at real-time scale, Phase 9 live checks (same next Play), KI-11 two-client tests, KI-05 hardware.
+**When Studio MCP is responsive again:** re-apply/verify Phases 10–17+20 Edit scripts in the already-open instance (check WorldGen partial pond edit first), then live-check on next Play: pond fishing, crafting tiers, placement/prompts, rescue escort, raid night, dungeon boss, weather, merchant trades, companion tame/follow, class select + passive spot-checks, campaign day advance at dawn (DevCycleScale fast cycles). Then **Phase 18/19/22 require explicit user authorization** (published two-place experience + DataStore production access + publishing) — do not start without it. Carry-overs: KI-11 two-client tests, KI-05 hardware, 100-seed sweep, mobile perf.
