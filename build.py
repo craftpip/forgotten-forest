@@ -89,6 +89,7 @@ class_defs_src = read_src("Shared/Config/ClassDefinitions.lua")
 class_math_src = read_src("Shared/Utilities/ClassMath.lua")
 class_service_src = read_src("Server/ClassService.lua")
 class_client_src = read_src("ClassClient.client.lua")
+settings_client_src = read_src("SettingsClient.client.lua")
 raid_service_src = read_src("Server/RaidService.lua")
 dungeon_service_src = read_src("Server/DungeonService.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
@@ -334,6 +335,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">ClassClient</string>
 					<ProtectedString name="Source"><![CDATA[{class_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX107">
+				<Properties>
+					<string name="Name">SettingsClient</string>
+					<ProtectedString name="Source"><![CDATA[{settings_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>

@@ -313,4 +313,13 @@ RunConfig.Merchant = {
 	MaxDistance = 14,
 }
 
+-- Performance budgets (Phase 21 targets; measured on devices later).
+RunConfig.Performance = {
+	TargetMobileFps = 30,
+	TargetPcFps = 60,
+	-- Instance budgets for generated content (parts are the main cost).
+	MaxVegetationInstances = 2500,
+	MaxStructures = 200,
+}
+
 return RunConfig

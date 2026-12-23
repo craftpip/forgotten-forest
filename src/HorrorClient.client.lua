@@ -54,7 +54,8 @@ RunService.RenderStepped:Connect(function()
 	elseif proximity > 1 then
 		proximity = 1
 	end
-	vignette.BackgroundTransparency = 1 - proximity * 0.45
+	local vignetteStrength = player:GetAttribute("ReducedEffects") == true and 0.15 or 0.45
+	vignette.BackgroundTransparency = 1 - proximity * vignetteStrength
 
 	if not runFolder then
 		runFolder = ReplicatedStorage:FindFirstChild("GameRun")
