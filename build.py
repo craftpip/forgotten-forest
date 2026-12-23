@@ -74,6 +74,9 @@ build_client_src = read_src("BuildClient.client.lua")
 craft_client_src = read_src("CraftClient.client.lua")
 farming_math_src = read_src("Shared/Utilities/FarmingMath.lua")
 fishing_service_src = read_src("Server/FishingService.lua")
+loot_defs_src = read_src("Shared/Config/LootDefinitions.lua")
+loot_service_src = read_src("Server/LootService.lua")
+map_client_src = read_src("MapClient.client.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -144,7 +147,8 @@ shared_children = folder_item(
     script_item("RBX22", "ModuleScript", "RunConfig", run_config_src)
     + script_item("RBX53", "ModuleScript", "ItemDefinitions", item_defs_src)
     + script_item("RBX77", "ModuleScript", "RecipeDefinitions", recipe_defs_src)
-    + script_item("RBX78", "ModuleScript", "BuildingDefinitions", building_defs_src),
+    + script_item("RBX78", "ModuleScript", "BuildingDefinitions", building_defs_src)
+    + script_item("RBX88", "ModuleScript", "LootDefinitions", loot_defs_src),
 ) + folder_item(
     "RBX23",
     "Utilities",
@@ -199,7 +203,8 @@ server_script_children = folder_item(
     + script_item("RBX75", "ModuleScript", "EncounterService", encounter_service_src)
     + script_item("RBX80", "ModuleScript", "CraftingService", crafting_service_src)
     + script_item("RBX81", "ModuleScript", "BuildingService", building_service_src)
-    + script_item("RBX87", "ModuleScript", "FishingService", fishing_service_src),
+    + script_item("RBX87", "ModuleScript", "FishingService", fishing_service_src)
+    + script_item("RBX89", "ModuleScript", "LootService", loot_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
@@ -273,6 +278,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">CraftClient</string>
 					<ProtectedString name="Source"><![CDATA[{craft_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX90">
+				<Properties>
+					<string name="Name">MapClient</string>
+					<ProtectedString name="Source"><![CDATA[{map_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>

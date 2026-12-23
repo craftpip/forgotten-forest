@@ -247,4 +247,11 @@ RunConfig.Fishing = {
 	GoldenChance = 0.1,
 }
 
+-- Loot containers (Phase 11/14): guaranteed item(s) plus weighted rolls.
+-- Respawn resets containers at dawn.
+RunConfig.Loot = {
+	RespawnAtDawn = true,
+	DiscoveryRadius = 40,
+}
+
 return RunConfig

@@ -114,13 +114,18 @@ local function generateTerrain()
 	local step = W.TerrainStep
 	local half = W.WorldHalf
 	local bottom = W.TerrainBottom
+	local zoneMaterials = {
+		Enum.Material.Grass, Enum.Material.LeafyGrass, Enum.Material.Mud,
+		Enum.Material.Snow, Enum.Material.Slate, Enum.Material.Rock,
+	}
 	local columns = 0
 	for gx = -half, half - step, step do
 		for gz = -half, half - step, step do
 			local x = gx + step / 2
 			local z = gz + step / 2
 			local top = terrainHeight(x, z)
-			local material = terrainSlope(x, z) > 3.2 and Enum.Material.Rock or Enum.Material.Grass
+			local zone = WorldGen.zoneForDistance(math.sqrt(x * x + z * z))
+			local material = terrainSlope(x, z) > 3.2 and Enum.Material.Rock or zoneMaterials[zone]
 			terrain:FillBlock(
 				CFrame.new(x, (bottom + top) / 2, z),
 				Vector3.new(step, top - bottom, step),

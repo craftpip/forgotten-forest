@@ -59,6 +59,23 @@ function WorldGen.campsiteBlend(distance, flatRadius, blendRadius)
 	return t * t * (3 - 2 * t)
 end
 
+-- Danger zone by distance from campsite center (plan SS3.4):
+-- 1 starting forest, 2 dense, 3 wetlands, 4 frozen, 5 corrupted, 6 forbidden.
+function WorldGen.zoneForDistance(distance)
+	if distance <= 170 then
+		return 1
+	elseif distance <= 260 then
+		return 2
+	elseif distance <= 350 then
+		return 3
+	elseif distance <= 430 then
+		return 4
+	elseif distance <= 500 then
+		return 5
+	end
+	return 6
+end
+
 function WorldGen.isInsideWorld(x, z, halfSize, margin)
 	local limit = halfSize - margin
 	return math.abs(x) <= limit and math.abs(z) <= limit

@@ -291,6 +291,13 @@ RunConfig.Fishing = {
 	GoldenChance = 0.1,
 }
 
+-- Loot containers (Phase 11/14): guaranteed item(s) plus weighted rolls.
+-- Respawn resets containers at dawn.
+RunConfig.Loot = {
+	RespawnAtDawn = true,
+	DiscoveryRadius = 40,
+}
+
 return RunConfig
 ]]></ProtectedString>
 				</Properties>
@@ -664,6 +671,70 @@ return BuildingDefinitions
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX88">
+				<Properties>
+					<string name="Name">LootDefinitions</string>
+					<ProtectedString name="Source"><![CDATA[-- LootDefinitions: weighted loot tables per container type (Phase 11).
+-- Guaranteed entries are the progression-critical items (checked for
+-- capacity before the container opens); rolls are bonus loot. Weights
+-- are relative, not percentages.
+
+local LootDefinitions = {
+	supply_cache = {
+		Guaranteed = { { Id = "stone", Count = 2 } },
+		Rolls = {
+			{ Id = "wood", Count = 3, Weight = 30 },
+			{ Id = "stick", Count = 2, Weight = 25 },
+			{ Id = "berry", Count = 2, Weight = 20 },
+			{ Id = "raw_meat", Count = 1, Weight = 15 },
+			{ Id = "torch", Count = 1, Weight = 10 },
+		},
+	},
+	ruined_cabin = {
+		Guaranteed = { { Id = "wood", Count = 3 } },
+		Rolls = {
+			{ Id = "stick", Count = 2, Weight = 30 },
+			{ Id = "berry", Count = 2, Weight = 25 },
+			{ Id = "stone", Count = 2, Weight = 20 },
+			{ Id = "seeds", Count = 1, Weight = 15 },
+			{ Id = "bandage", Count = 1, Weight = 10 },
+		},
+	},
+	abandoned_camp = {
+		Guaranteed = { { Id = "berry", Count = 2 } },
+		Rolls = {
+			{ Id = "wood", Count = 2, Weight = 30 },
+			{ Id = "stick", Count = 2, Weight = 25 },
+			{ Id = "raw_meat", Count = 1, Weight = 20 },
+			{ Id = "seeds", Count = 1, Weight = 15 },
+			{ Id = "bandage", Count = 1, Weight = 10 },
+		},
+	},
+	watchtower = {
+		Guaranteed = { { Id = "stick", Count = 3 } },
+		Rolls = {
+			{ Id = "stone", Count = 2, Weight = 30 },
+			{ Id = "berry", Count = 2, Weight = 25 },
+			{ Id = "seeds", Count = 1, Weight = 20 },
+			{ Id = "torch", Count = 1, Weight = 15 },
+			{ Id = "bandage", Count = 1, Weight = 10 },
+		},
+	},
+	dungeon = {
+		Guaranteed = { { Id = "golden_fish", Count = 1 }, { Id = "stew", Count = 1 } },
+		Rolls = {
+			{ Id = "cooked_meat", Count = 2, Weight = 30 },
+			{ Id = "bandage", Count = 2, Weight = 25 },
+			{ Id = "stone", Count = 4, Weight = 25 },
+			{ Id = "torch", Count = 1, Weight = 20 },
+		},
+	},
+}
+
+return LootDefinitions
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 		<Item class="Folder" referent="RBX23">
 			<Properties>
@@ -858,6 +929,23 @@ function WorldGen.campsiteBlend(distance, flatRadius, blendRadius)
 	end
 	local t = (distance - flatRadius) / (blendRadius - flatRadius)
 	return t * t * (3 - 2 * t)
+end
+
+-- Danger zone by distance from campsite center (plan SS3.4):
+-- 1 starting forest, 2 dense, 3 wetlands, 4 frozen, 5 corrupted, 6 forbidden.
+function WorldGen.zoneForDistance(distance)
+	if distance <= 170 then
+		return 1
+	elseif distance <= 260 then
+		return 2
+	elseif distance <= 350 then
+		return 3
+	elseif distance <= 430 then
+		return 4
+	elseif distance <= 500 then
+		return 5
+	end
+	return 6
 end
 
 function WorldGen.isInsideWorld(x, z, halfSize, margin)
@@ -1906,13 +1994,18 @@ local function generateTerrain()
 	local step = W.TerrainStep
 	local half = W.WorldHalf
 	local bottom = W.TerrainBottom
+	local zoneMaterials = {
+		Enum.Material.Grass, Enum.Material.LeafyGrass, Enum.Material.Mud,
+		Enum.Material.Snow, Enum.Material.Slate, Enum.Material.Rock,
+	}
 	local columns = 0
 	for gx = -half, half - step, step do
 		for gz = -half, half - step, step do
 			local x = gx + step / 2
 			local z = gz + step / 2
 			local top = terrainHeight(x, z)
-			local material = terrainSlope(x, z) > 3.2 and Enum.Material.Rock or Enum.Material.Grass
+			local zone = WorldGen.zoneForDistance(math.sqrt(x * x + z * z))
+			local material = terrainSlope(x, z) > 3.2 and Enum.Material.Rock or zoneMaterials[zone]
 			terrain:FillBlock(
 				CFrame.new(x, (bottom + top) / 2, z),
 				Vector3.new(step, top - bottom, step),
@@ -5594,6 +5687,271 @@ return FishingService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX89">
+				<Properties>
+					<string name="Name">LootService</string>
+					<ProtectedString name="Source"><![CDATA[-- LootService (server, Phase 11): loot containers + discovery.
+-- After world generation, every landmark POI gets a loot crate beside
+-- it (plus containers other services create, e.g. supply drops and the
+-- dungeon cache). Opening is server-validated: alive/not-downed,
+-- distance, not already looted, guaranteed-drop capacity pre-check.
+-- Bonus rolls grant what fits. Containers reset at dawn. The service
+-- also publishes per-player POI discovery (DiscoveredPOIs attribute)
+-- for the MapClient fog-of-war.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local LootDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("LootDefinitions"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+
+local LootService = {}
+local containers = {} -- array of {model, rootPart, lid, looted, containerType}
+local lastLootAt = {}
+
+local function rollLoot(rng, tableDef)
+	local results = {}
+	for _, entry in ipairs(tableDef.Guaranteed or {}) do
+		table.insert(results, { Id = entry.Id, Count = entry.Count })
+	end
+	local rollCount = rng:NextInteger(2, 3)
+	for _ = 1, rollCount do
+		local totalWeight = 0
+		for _, entry in ipairs(tableDef.Rolls) do
+			totalWeight += entry.Weight
+		end
+		local pick = rng:NextNumber(0, totalWeight)
+		local cumulative = 0
+		for _, entry in ipairs(tableDef.Rolls) do
+			cumulative += entry.Weight
+			if pick <= cumulative then
+				table.insert(results, { Id = entry.Id, Count = entry.Count })
+				break
+			end
+		end
+	end
+	return results
+end
+
+local function attemptLoot(player, container)
+	local char = player.Character
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or player:GetAttribute("Downed") == true or not root then
+		return false
+	end
+	if not container or container.looted then
+		return false
+	end
+	local now = os.clock()
+	local last = lastLootAt[player]
+	if last and (now - last) < 0.25 then
+		return false
+	end
+	local model = container.model
+	if not model.Parent then
+		return false
+	end
+	if (root.Position - container.rootPart.Position).Magnitude > 12 then
+		return false
+	end
+	local def = LootDefinitions[container.containerType]
+	if not def then
+		return false
+	end
+	for _, entry in ipairs(def.Guaranteed or {}) do
+		if not InventoryService.CanFit(player, entry.Id, entry.Count) then
+			return false
+		end
+	end
+	lastLootAt[player] = now
+	local rng = Random.new()
+	for _, entry in ipairs(rollLoot(rng, def)) do
+		InventoryService.AddItemForPlayer(player, entry.Id, entry.Count)
+	end
+	container.looted = true
+	model:SetAttribute("Looted", true)
+	if container.lid then
+		container.lid.CFrame = container.lid.CFrame * CFrame.Angles(math.rad(-55), 0, 0)
+	end
+	if container.prompt then
+		container.prompt.Enabled = false
+		container.prompt.ActionText = "Empty"
+	end
+	return true
+end
+
+local function resetContainer(container)
+	container.looted = false
+	container.model:SetAttribute("Looted", false)
+	if container.lid and container.lidOriginal then
+		container.lid.CFrame = container.lidOriginal
+	end
+	if container.prompt then
+		container.prompt.Enabled = true
+		container.prompt.ActionText = "Loot"
+	end
+end
+
+function LootService.CreateLootContainer(parent, containerType, groundPos, yawDegrees)
+	local def = LootDefinitions[containerType]
+	if not def then
+		return nil
+	end
+	local model = Instance.new("Model")
+	model.Name = "Loot_" .. containerType
+	local base = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDegrees or 0), 0)
+	local function part(shape, size, offset, color, material, rot)
+		local cf = base * CFrame.new(offset)
+		if rot then
+			cf *= rot
+		end
+		local p = Instance.new("Part")
+		p.Shape = shape
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = material
+		p.Anchored = true
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = model
+		return p
+	end
+	local body = part(Enum.PartType.Block, Vector3.new(2.4, 1.6, 2.4), Vector3.new(0, 0.8, 0), Color3.fromRGB(130, 92, 52), Enum.Material.WoodPlanks)
+	local lid = part(Enum.PartType.Block, Vector3.new(2.7, 0.35, 2.7), Vector3.new(0, 1.75, 0), Color3.fromRGB(96, 68, 40), Enum.Material.Wood)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "LootPrompt"
+	prompt.ActionText = "Loot"
+	prompt.ObjectText = "Supplies"
+	prompt.MaxActivationDistance = 12
+	prompt.HoldDuration = 0.3
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = body
+
+	model.WorldPivot = body.CFrame
+	model:SetAttribute("ContainerType", containerType)
+	model:SetAttribute("Looted", false)
+	model.Parent = parent
+
+	local container = {
+		model = model,
+		rootPart = body,
+		lid = lid,
+		lidOriginal = lid.CFrame,
+		prompt = prompt,
+		looted = false,
+		containerType = containerType,
+	}
+	table.insert(containers, container)
+	prompt.Triggered:Connect(function(player)
+		attemptLoot(player, container)
+	end)
+	return container
+end
+
+local function discoveryTick()
+	local generated = workspace:FindFirstChild("GeneratedWorld")
+	local landmarks = generated and generated:FindFirstChild("Landmarks")
+	if not landmarks then
+		return
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if root then
+			local discovered = {}
+			for name in string.gmatch(player:GetAttribute("DiscoveredPOIs") or "", "[^,]+") do
+				discovered[name] = true
+			end
+			local changed = false
+			for _, poi in ipairs(landmarks:GetChildren()) do
+				if not discovered[poi.Name] then
+					local pos = poi:GetPivot().Position
+					if (Vector3.new(root.Position.X, 0, root.Position.Z) - Vector3.new(pos.X, 0, pos.Z)).Magnitude <= RunConfig.Loot.DiscoveryRadius then
+						discovered[poi.Name] = true
+						changed = true
+					end
+				end
+			end
+			if changed then
+				local names = {}
+				for name in pairs(discovered) do
+					table.insert(names, name)
+				end
+				table.sort(names)
+				player:SetAttribute("DiscoveredPOIs", table.concat(names, ","))
+			end
+		end
+	end
+end
+
+function LootService.Init()
+	Players.PlayerRemoving:Connect(function(player)
+		lastLootAt[player] = nil
+	end)
+
+	task.spawn(function()
+		local generated = workspace:WaitForChild("GeneratedWorld")
+		while generated:GetAttribute("Ready") ~= true do
+			task.wait(0.5)
+		end
+		local landmarks = generated:WaitForChild("Landmarks")
+		local count = 0
+		local TYPE_MAP = {
+			RuinedCabin = "ruined_cabin",
+			AbandonedCamp = "abandoned_camp",
+			Watchtower = "watchtower",
+			SupplyCache = "supply_cache",
+		}
+		for _, poi in ipairs(landmarks:GetChildren()) do
+			local poiType = TYPE_MAP[poi:GetAttribute("PoiType")] or poi:GetAttribute("PoiType")
+			if poiType and LootDefinitions[poiType] then
+				local pos = poi:GetPivot().Position
+				-- A few studs from the POI pivot toward campsite center.
+				local toward = Vector3.new(-pos.X, 0, -pos.Z)
+				if toward.Magnitude < 0.1 then
+					toward = Vector3.new(1, 0, 0)
+				end
+				local spot = pos + toward.Unit * 7
+				local hit = workspace:Raycast(spot + Vector3.new(0, 30, 0), Vector3.new(0, -60, 0))
+				if hit then
+					LootService.CreateLootContainer(generated, poiType, hit.Position, math.deg(math.atan2(toward.X, toward.Z)))
+					count += 1
+				end
+			end
+		end
+		generated:SetAttribute("LootContainerCount", count)
+		print(string.format("[ForgottenForest] LootService ready (%d containers)", count))
+	end)
+
+	task.spawn(function()
+		local runFolder = ReplicatedStorage:WaitForChild("GameRun")
+		local lastPhase = nil
+		while true do
+			task.wait(1)
+			discoveryTick()
+			local phase = runFolder:GetAttribute("State")
+			if phase == "Dawn" and lastPhase ~= "Dawn" and RunConfig.Loot.RespawnAtDawn then
+				for _, container in ipairs(containers) do
+					if container.looted then
+						resetContainer(container)
+					end
+				end
+			end
+			lastPhase = phase
+		end
+	end)
+end
+
+LootService.AttemptLoot = attemptLoot
+
+return LootService
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 			<Item class="Script" referent="RBX34">
 				<Properties>
@@ -5657,6 +6015,7 @@ local EncounterService = require(Services:WaitForChild("EncounterService"))
 local CraftingService = require(Services:WaitForChild("CraftingService"))
 local BuildingService = require(Services:WaitForChild("BuildingService"))
 local FishingService = require(Services:WaitForChild("FishingService"))
+local LootService = require(Services:WaitForChild("LootService"))
 
 MovementStateService.Init(movementRemote)
 InventoryService.Init({
@@ -5678,8 +6037,9 @@ EncounterService.Init()
 CraftingService.Init(craftRemote)
 BuildingService.Init(placeRemote)
 FishingService.Init()
+LootService.Init()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService)")
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService, LootService)
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -7251,6 +7611,192 @@ end)
 player:GetAttributeChangedSignal("InventorySnapshot"):Connect(function()
 	if panel.Visible then
 		refreshAffordability()
+	end
+end)
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX90">
+				<Properties>
+					<string name="Name">MapClient</string>
+					<ProtectedString name="Source"><![CDATA[-- MapClient (client, Phase 11): lightweight world map + compass.
+-- The map is a schematic 280px panel (no rendered duplicate world):
+-- player dot (live), campsite marker, and discovered POI markers
+-- (server DiscoveredPOIs attribute, fog-of-war by proximity).
+-- Toggle with M or the MAP touch button. Compass heading comes from
+-- the camera look vector (North = -Z).
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local WORLD_HALF = 512
+local MAP_SIZE = 280
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MapHUD"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- Compass (always visible, top-center)
+local compass = Instance.new("TextLabel")
+compass.Name = "Compass"
+compass.Parent = gui
+compass.AnchorPoint = Vector2.new(0.5, 0)
+compass.Position = UDim2.new(0.5, 0, 0, 8)
+compass.Size = UDim2.new(0, 200, 0, 24)
+compass.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+compass.BackgroundTransparency = 0.35
+compass.BorderSizePixel = 0
+compass.Font = Enum.Font.GothamBold
+compass.TextSize = 15
+compass.TextColor3 = Color3.fromRGB(235, 238, 245)
+compass.Text = "N 000°"
+local compassCorner = Instance.new("UICorner")
+compassCorner.CornerRadius = UDim.new(0, 8)
+compassCorner.Parent = compass
+
+-- Map panel
+local panel = Instance.new("Frame")
+panel.Name = "MapPanel"
+panel.Parent = gui
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.new(0.5, 0, 0.45, 0)
+panel.Size = UDim2.new(0, MAP_SIZE + 24, 0, MAP_SIZE + 44)
+panel.BackgroundColor3 = Color3.fromRGB(20, 30, 22)
+panel.BackgroundTransparency = 0.05
+panel.BorderSizePixel = 0
+panel.Visible = false
+local panelCorner = Instance.new("UICorner")
+panelCorner.CornerRadius = UDim.new(0, 12)
+panelCorner.Parent = panel
+
+local title = Instance.new("TextLabel")
+title.Parent = panel
+title.Position = UDim2.new(0, 12, 0, 6)
+title.Size = UDim2.new(1, -24, 0, 20)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextColor3 = Color3.fromRGB(235, 238, 245)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Text = "MAP  (undiscovered areas hidden)"
+
+local mapArea = Instance.new("Frame")
+mapArea.Name = "MapArea"
+mapArea.Parent = panel
+mapArea.Position = UDim2.new(0, 12, 0, 32)
+mapArea.Size = UDim2.new(0, MAP_SIZE, 0, MAP_SIZE)
+mapArea.BackgroundColor3 = Color3.fromRGB(32, 48, 38)
+mapArea.BorderSizePixel = 0
+
+local campMarker = Instance.new("Frame")
+campMarker.Name = "CampMarker"
+campMarker.Parent = mapArea
+campMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+campMarker.Position = UDim2.new(0.5, 0, 0.5, 0)
+campMarker.Size = UDim2.new(0, 10, 0, 10)
+campMarker.BackgroundColor3 = Color3.fromRGB(255, 170, 60)
+campMarker.BorderSizePixel = 0
+
+local playerMarker = Instance.new("Frame")
+playerMarker.Name = "PlayerMarker"
+playerMarker.Parent = mapArea
+playerMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+playerMarker.Size = UDim2.new(0, 8, 0, 8)
+playerMarker.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+playerMarker.BorderSizePixel = 0
+
+local toggleButton = Instance.new("TextButton")
+toggleButton.Name = "MapToggle"
+toggleButton.Parent = gui
+toggleButton.Position = UDim2.new(0, 16, 0, 384)
+toggleButton.Size = UDim2.new(0, 84, 0, 44)
+toggleButton.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+toggleButton.BackgroundTransparency = 0.15
+toggleButton.BorderSizePixel = 0
+toggleButton.Font = Enum.Font.GothamBold
+toggleButton.TextSize = 14
+toggleButton.TextColor3 = Color3.fromRGB(225, 229, 238)
+toggleButton.Text = "MAP"
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 10)
+toggleCorner.Parent = toggleButton
+
+local function worldToMap(pos)
+	local fx = (pos.X / (WORLD_HALF * 2) + 0.5) * MAP_SIZE
+	local fz = (pos.Z / (WORLD_HALF * 2) + 0.5) * MAP_SIZE
+	return UDim2.new(0, fx, 0, fz)
+end
+
+local poiMarkers = {}
+local function refreshPoiMarkers()
+	for _, marker in ipairs(poiMarkers) do
+		marker:Destroy()
+	end
+	table.clear(poiMarkers)
+	local generated = workspace:FindFirstChild("GeneratedWorld")
+	local landmarks = generated and generated:FindFirstChild("Landmarks")
+	if not landmarks then
+		return
+	end
+	local discovered = {}
+	for name in string.gmatch(player:GetAttribute("DiscoveredPOIs") or "", "[^,]+") do
+		discovered[name] = true
+	end
+	for _, poi in ipairs(landmarks:GetChildren()) do
+		if discovered[poi.Name] then
+			local marker = Instance.new("Frame")
+			marker.Name = "PoiMarker"
+			marker.Parent = mapArea
+			marker.AnchorPoint = Vector2.new(0.5, 0.5)
+			marker.Position = worldToMap(poi:GetPivot().Position)
+			marker.Size = UDim2.new(0, 9, 0, 9)
+			marker.BackgroundColor3 = Color3.fromRGB(255, 210, 90)
+			marker.BorderSizePixel = 0
+			table.insert(poiMarkers, marker)
+		end
+	end
+end
+
+local function toggleMap()
+	panel.Visible = not panel.Visible
+	if panel.Visible then
+		refreshPoiMarkers()
+	end
+end
+
+toggleButton.MouseButton1Click:Connect(toggleMap)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.M then
+		toggleMap()
+	end
+end)
+player:GetAttributeChangedSignal("DiscoveredPOIs"):Connect(function()
+	if panel.Visible then
+		refreshPoiMarkers()
+	end
+end)
+
+local CARDINALS = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
+RunService.RenderStepped:Connect(function()
+	local camera = workspace.CurrentCamera
+	if camera then
+		local look = camera.CFrame.LookVector
+		local degrees = math.deg(math.atan2(-look.X, -look.Z)) % 360
+		local cardinal = CARDINALS[math.floor((degrees + 22.5) / 45) % 8 + 1]
+		compass.Text = string.format("%s %03d°", cardinal, math.floor(degrees))
+	end
+	if panel.Visible then
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root then
+			playerMarker.Position = worldToMap(root.Position)
+		end
 	end
 end)
 ]]></ProtectedString>
