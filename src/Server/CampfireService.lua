@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
 local CampfireMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CampfireMath"))
+local WeatherMath = require(Shared:WaitForChild("Utilities"):WaitForChild("WeatherMath"))
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 
 local C = RunConfig.Campfire
@@ -287,7 +288,9 @@ function CampfireService.Init(fuelRemote, upgradeRemote)
 			local dt = now - lastTick
 			lastTick = now
 			if pit and state.lit then
-				local fuel, lit = CampfireMath.burn(state.fuel, dt)
+				local runFolder = ReplicatedStorage:FindFirstChild("GameRun")
+				local weather = runFolder and runFolder:GetAttribute("Weather") or "Clear"
+				local fuel, lit = CampfireMath.burn(state.fuel, dt * WeatherMath.burnMultiplier(weather))
 				state.fuel = fuel
 				if lit ~= state.lit then
 					state.lit = lit

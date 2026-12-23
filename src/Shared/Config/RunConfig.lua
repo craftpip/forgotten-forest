@@ -289,4 +289,12 @@ RunConfig.Loot = {
 	DiscoveryRadius = 40,
 }
 
+-- Weather & events (Phase 14). Weights are relative pick weights.
+RunConfig.Weather = {
+	Weights = { Clear = 50, Rain = 25, Fog = 15, Wind = 5, Storm = 5 },
+	SupplyDropChancePerDay = 0.4,
+	SupplyDropMinDelaySeconds = 30,
+	SupplyDropMaxDelaySeconds = 70,
+}
+
 return RunConfig

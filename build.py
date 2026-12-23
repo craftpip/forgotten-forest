@@ -79,6 +79,9 @@ loot_service_src = read_src("Server/LootService.lua")
 map_client_src = read_src("MapClient.client.lua")
 quest_service_src = read_src("Server/QuestService.lua")
 quest_client_src = read_src("QuestClient.client.lua")
+weather_math_src = read_src("Shared/Utilities/WeatherMath.lua")
+weather_service_src = read_src("Server/WeatherService.lua")
+weather_client_src = read_src("WeatherClient.client.lua")
 raid_service_src = read_src("Server/RaidService.lua")
 dungeon_service_src = read_src("Server/DungeonService.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
@@ -166,7 +169,8 @@ shared_children = folder_item(
     + script_item("RBX69", "ModuleScript", "CombatMath", combat_math_src)
     + script_item("RBX73", "ModuleScript", "PerceptionMath", perception_math_src)
     + script_item("RBX79", "ModuleScript", "CraftingMath", crafting_math_src)
-    + script_item("RBX86", "ModuleScript", "FarmingMath", farming_math_src),
+    + script_item("RBX86", "ModuleScript", "FarmingMath", farming_math_src)
+    + script_item("RBX95", "ModuleScript", "WeatherMath", weather_math_src),
 )
 
 replicated_storage_children = (
@@ -211,7 +215,8 @@ server_script_children = folder_item(
     + script_item("RBX89", "ModuleScript", "LootService", loot_service_src)
     + script_item("RBX91", "ModuleScript", "QuestService", quest_service_src)
     + script_item("RBX93", "ModuleScript", "RaidService", raid_service_src)
-    + script_item("RBX94", "ModuleScript", "DungeonService", dungeon_service_src),
+    + script_item("RBX94", "ModuleScript", "DungeonService", dungeon_service_src)
+    + script_item("RBX96", "ModuleScript", "WeatherService", weather_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
@@ -297,6 +302,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">QuestClient</string>
 					<ProtectedString name="Source"><![CDATA[{quest_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX97">
+				<Properties>
+					<string name="Name">WeatherClient</string>
+					<ProtectedString name="Source"><![CDATA[{weather_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>

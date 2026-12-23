@@ -333,6 +333,14 @@ RunConfig.Loot = {
 	DiscoveryRadius = 40,
 }
 
+-- Weather & events (Phase 14). Weights are relative pick weights.
+RunConfig.Weather = {
+	Weights = { Clear = 50, Rain = 25, Fog = 15, Wind = 5, Storm = 5 },
+	SupplyDropChancePerDay = 0.4,
+	SupplyDropMinDelaySeconds = 30,
+	SupplyDropMaxDelaySeconds = 70,
+}
+
 return RunConfig
 ]]></ProtectedString>
 				</Properties>
@@ -1636,6 +1644,68 @@ function FarmingMath.growthProgress(elapsed, growSeconds)
 end
 
 return FarmingMath
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX95">
+				<Properties>
+					<string name="Name">WeatherMath</string>
+					<ProtectedString name="Source"><![CDATA[-- WeatherMath: pure weather selection + effect multipliers (Phase 14).
+-- No Roblox APIs: WeatherService rolls the dice, this module owns the
+-- thresholds so the distribution is headless-testable.
+
+local WeatherMath = {}
+
+-- weights: { Clear=50, Rain=25, Fog=15, Wind=5, Storm=5 } (relative).
+-- roll is a number in [0, totalWeight).
+function WeatherMath.pickWeather(roll, weights)
+	if type(roll) ~= "number" or roll ~= roll or roll < 0 then
+		return "Clear"
+	end
+	local order = { "Clear", "Rain", "Fog", "Wind", "Storm" }
+	local cumulative = 0
+	for _, name in ipairs(order) do
+		cumulative = cumulative + (weights[name] or 0)
+		if roll < cumulative then
+			return name
+		end
+	end
+	return "Storm"
+end
+
+function WeatherMath.totalWeight(weights)
+	local total = 0
+	for _, name in ipairs({ "Clear", "Rain", "Fog", "Wind", "Storm" }) do
+		total = total + (weights[name] or 0)
+	end
+	return total
+end
+
+-- Campfire burn-rate multiplier per weather (rain/storm soak fuel).
+function WeatherMath.burnMultiplier(weather)
+	if weather == "Rain" then
+		return 1.5
+	elseif weather == "Storm" then
+		return 2
+	elseif weather == "Wind" then
+		return 1.25
+	elseif weather == "Fog" then
+		return 1.1
+	end
+	return 1
+end
+
+-- Particle emission rate for client rain effects per weather.
+function WeatherMath.rainRate(weather)
+	if weather == "Storm" then
+		return 70
+	elseif weather == "Rain" then
+		return 35
+	end
+	return 0
+end
+
+return WeatherMath
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -3683,6 +3753,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
 local CampfireMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CampfireMath"))
+local WeatherMath = require(Shared:WaitForChild("Utilities"):WaitForChild("WeatherMath"))
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 
 local C = RunConfig.Campfire
@@ -3955,7 +4026,9 @@ function CampfireService.Init(fuelRemote, upgradeRemote)
 			local dt = now - lastTick
 			lastTick = now
 			if pit and state.lit then
-				local fuel, lit = CampfireMath.burn(state.fuel, dt)
+				local runFolder = ReplicatedStorage:FindFirstChild("GameRun")
+				local weather = runFolder and runFolder:GetAttribute("Weather") or "Clear"
+				local fuel, lit = CampfireMath.burn(state.fuel, dt * WeatherMath.burnMultiplier(weather))
 				state.fuel = fuel
 				if lit ~= state.lit then
 					state.lit = lit
@@ -6892,6 +6965,115 @@ return DungeonService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX96">
+				<Properties>
+					<string name="Name">WeatherService</string>
+					<ProtectedString name="Source"><![CDATA[-- WeatherService (server, Phase 14): daily weather + supply drops.
+-- On each Daytime entry it rolls the day's weather (published as
+-- GameRun attributes Weather/WeatherIntensity for TimeClient/
+-- WeatherClient and the campfire burn multiplier) and may schedule a
+-- parachute supply drop that lands as a loot container.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local WeatherMath = require(Shared:WaitForChild("Utilities"):WaitForChild("WeatherMath"))
+local LootService = require(script.Parent:WaitForChild("LootService"))
+
+local W = RunConfig.Weather
+local WeatherService = {}
+
+local INTENSITY = { Clear = 0, Rain = 0.6, Fog = 0.8, Wind = 0.4, Storm = 1 }
+
+local function groundAt(x, z)
+	local hit = workspace:Raycast(Vector3.new(x, 300, z), Vector3.new(0, -400, 0))
+	return hit and hit.Position or nil
+end
+
+local function scheduleSupplyDrop(runFolder, rng)
+	task.spawn(function()
+		task.wait(rng:NextNumber(W.SupplyDropMinDelaySeconds, W.SupplyDropMaxDelaySeconds))
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local dist = rng:NextNumber(60, 160)
+		local x = math.cos(angle) * dist
+		local z = math.sin(angle) * dist
+		local ground = groundAt(x, z)
+		if not ground then
+			return
+		end
+		local crate = Instance.new("Model")
+		crate.Name = "SupplyDrop"
+		local base = CFrame.new(x, 90, z)
+		local box = Instance.new("Part")
+		box.Shape = Enum.PartType.Block
+		box.Size = Vector3.new(3, 3, 3)
+		box.CFrame = base
+		box.Color = Color3.fromRGB(130, 92, 52)
+		box.Material = Enum.Material.WoodPlanks
+		box.Anchored = true
+		box.TopSurface = Enum.SurfaceType.Smooth
+		box.BottomSurface = Enum.SurfaceType.Smooth
+		box.Parent = crate
+		local chute = Instance.new("Part")
+		chute.Shape = Enum.PartType.Ball
+		chute.Size = Vector3.new(9, 2, 9)
+		chute.CFrame = base * CFrame.new(0, 4, 0)
+		chute.Color = Color3.fromRGB(220, 120, 60)
+		chute.Material = Enum.Material.Fabric
+		chute.Anchored = true
+		chute.CanCollide = false
+		chute.Parent = crate
+		crate.Parent = workspace
+
+		local landY = ground.Y + 1.5
+		while crate.PrimaryPart == nil and box.CFrame.Position.Y > landY do
+			task.wait(0.1)
+			if not crate.Parent then
+				return
+			end
+			local newBase = CFrame.new(x, math.max(landY, box.CFrame.Position.Y - 2), z)
+			box.CFrame = newBase
+			chute.CFrame = newBase * CFrame.new(0, 4, 0)
+		end
+		local generated = workspace:FindFirstChild("GeneratedWorld")
+		if generated then
+			LootService.CreateLootContainer(generated, "supply_cache", Vector3.new(x, ground.Y, z), rng:NextNumber(0, 360))
+			runFolder:SetAttribute("EncounterText", "A supply drop landed nearby!")
+			runFolder:SetAttribute("EncounterStamp", os.time())
+		end
+		crate:Destroy()
+	end)
+end
+
+function WeatherService.Init()
+	task.spawn(function()
+		local runFolder = ReplicatedStorage:WaitForChild("GameRun")
+		local rng = Random.new()
+		local lastPhase = nil
+		while true do
+			task.wait(0.5)
+			local phase = runFolder:GetAttribute("State")
+			if phase == "Daytime" and lastPhase ~= "Daytime" then
+				local total = WeatherMath.totalWeight(W.Weights)
+				local roll = rng:NextNumber(0, total)
+				local weather = WeatherMath.pickWeather(roll, W.Weights)
+				runFolder:SetAttribute("Weather", weather)
+				runFolder:SetAttribute("WeatherIntensity", INTENSITY[weather] or 0)
+				print(string.format("[ForgottenForest] Weather today: %s", weather))
+				if rng:NextNumber() < W.SupplyDropChancePerDay then
+					scheduleSupplyDrop(runFolder, rng)
+				end
+			end
+			lastPhase = phase
+		end
+	end)
+end
+
+return WeatherService
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 			<Item class="Script" referent="RBX34">
 				<Properties>
@@ -6958,6 +7140,7 @@ local FishingService = require(Services:WaitForChild("FishingService"))
 local QuestService = require(Services:WaitForChild("QuestService"))
 local RaidService = require(Services:WaitForChild("RaidService"))
 local DungeonService = require(Services:WaitForChild("DungeonService"))
+local WeatherService = require(Services:WaitForChild("WeatherService"))
 local LootService = require(Services:WaitForChild("LootService"))
 
 MovementStateService.Init(movementRemote)
@@ -6983,9 +7166,10 @@ FishingService.Init()
 QuestService.Init()
 RaidService.Init()
 DungeonService.Init()
+WeatherService.Init()
 LootService.Init()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService, LootService, QuestService, RaidService, DungeonService)
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService, LootService, QuestService, RaidService, DungeonService, WeatherService)
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -8794,6 +8978,79 @@ end
 
 player:GetAttributeChangedSignal("QuestText"):Connect(refresh)
 refresh()
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX97">
+				<Properties>
+					<string name="Name">WeatherClient</string>
+					<ProtectedString name="Source"><![CDATA[-- WeatherClient (client, Phase 14): rain particles + fog tightening.
+-- Reads Weather/WeatherIntensity from the GameRun folder. Rain is a
+-- local ParticleEmitter following the camera (client-only effect).
+-- Fog tightening is applied after TimeClient's daylight fog each
+-- frame (this script loads after TimeClient). No lightning flashes
+-- (accessibility; deferred with Phase 20 settings).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local WeatherMath = require(Shared:WaitForChild("Utilities"):WaitForChild("WeatherMath"))
+
+local emitterPart = Instance.new("Part")
+emitterPart.Name = "RainEmitterAnchor"
+emitterPart.Anchored = true
+emitterPart.CanCollide = false
+emitterPart.CanQuery = false
+emitterPart.Transparency = 1
+emitterPart.Size = Vector3.new(1, 1, 1)
+emitterPart.Parent = workspace
+
+local attachment = Instance.new("Attachment")
+attachment.Parent = emitterPart
+
+local emitter = Instance.new("ParticleEmitter")
+emitter.Name = "Rain"
+emitter.Texture = "rbxasset://textures/particles/smoke_main.dds"
+emitter.Rate = 0
+emitter.Lifetime = NumberRange.new(0.5, 0.8)
+emitter.Speed = NumberRange.new(1, 2)
+emitter.SpreadAngle = Vector2.new(180, 180)
+emitter.Acceleration = Vector3.new(0, -55, 0)
+emitter.Size = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.35),
+	NumberSequenceKeypoint.new(1, 0.35),
+})
+emitter.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.35),
+	NumberSequenceKeypoint.new(1, 0.9),
+})
+emitter.Color = ColorSequence.new(Color3.fromRGB(170, 190, 220))
+emitter.Parent = attachment
+
+local runFolder = nil
+
+RunService.RenderStepped:Connect(function()
+	if not runFolder then
+		runFolder = ReplicatedStorage:FindFirstChild("GameRun")
+	end
+	local weather = runFolder and runFolder:GetAttribute("Weather") or "Clear"
+	emitter.Rate = WeatherMath.rainRate(weather)
+
+	if weather == "Fog" or weather == "Rain" or weather == "Storm" then
+		local cap = weather == "Storm" and 180 or 300
+		if Lighting.FogEnd > cap then
+			Lighting.FogEnd = cap
+		end
+	end
+
+	local camera = workspace.CurrentCamera
+	if camera and emitter.Rate > 0 then
+		emitterPart.CFrame = camera.CFrame * CFrame.new(0, 6, 0)
+	end
+end)
 ]]></ProtectedString>
 				</Properties>
 			</Item>
