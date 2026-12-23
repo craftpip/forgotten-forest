@@ -74,6 +74,7 @@ build_client_src = read_src("BuildClient.client.lua")
 craft_client_src = read_src("CraftClient.client.lua")
 farming_math_src = read_src("Shared/Utilities/FarmingMath.lua")
 fishing_service_src = read_src("Server/FishingService.lua")
+campaign_math_src = read_src("Shared/Utilities/CampaignMath.lua")
 loot_defs_src = read_src("Shared/Config/LootDefinitions.lua")
 loot_service_src = read_src("Server/LootService.lua")
 map_client_src = read_src("MapClient.client.lua")
@@ -172,7 +173,8 @@ shared_children = folder_item(
     + script_item("RBX73", "ModuleScript", "PerceptionMath", perception_math_src)
     + script_item("RBX79", "ModuleScript", "CraftingMath", crafting_math_src)
     + script_item("RBX86", "ModuleScript", "FarmingMath", farming_math_src)
-    + script_item("RBX95", "ModuleScript", "WeatherMath", weather_math_src),
+    + script_item("RBX95", "ModuleScript", "WeatherMath", weather_math_src)
+    + script_item("RBX101", "ModuleScript", "CampaignMath", campaign_math_src),
 )
 
 replicated_storage_children = (

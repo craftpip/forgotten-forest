@@ -494,6 +494,16 @@ function BuildingService.StationTierAt(position)
 	return nearCooking, nearBench
 end
 
+function BuildingService.GetBedCount()
+	local count = 0
+	for _, entry in ipairs(structures) do
+		if entry.def.Id == "bed" then
+			count += 1
+		end
+	end
+	return count
+end
+
 function BuildingService.GetStructureCount()
 	return #structures
 end

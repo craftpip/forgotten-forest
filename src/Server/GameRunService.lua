@@ -14,12 +14,17 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
 local RunStateMachine = require(Shared:WaitForChild("Utilities"):WaitForChild("RunStateMachine"))
 local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+local CampaignMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CampaignMath"))
+local BuildingService = require(script.Parent:WaitForChild("BuildingService"))
 
 local GameRunService = {}
 
 local machine = RunStateMachine.new()
 local folder = nil
 local physicalNights = 0
+local campaignDay = 1
+local endlessNights = 0
+local inEndless = false
 
 local function publish()
 	if not folder then
@@ -27,7 +32,9 @@ local function publish()
 	end
 	folder:SetAttribute("State", machine.State)
 	folder:SetAttribute("PhysicalNight", physicalNights)
-	folder:SetAttribute("CampaignDay", 1) -- Phase 16 owns advancement; starts at day 1
+	folder:SetAttribute("CampaignDay", campaignDay)
+	folder:SetAttribute("DifficultyBand", CampaignMath.bandFor(campaignDay))
+	folder:SetAttribute("EndlessNights", endlessNights)
 	folder:SetAttribute("PhaseStartedAt", os.time())
 end
 
@@ -48,11 +55,19 @@ local function cycleScale()
 	return scale or 1
 end
 
--- Waits length seconds, honouring live DevCycleScale changes.
-local function waitPhase(length)
+-- Waits length seconds, honouring live DevCycleScale changes and the
+-- optional HardcoreEnabled attribute (shorter days, longer nights).
+local function waitPhase(length, kind)
 	local elapsed = 0
 	while true do
-		local target = length * cycleScale()
+		local hardcore = folder and folder:GetAttribute("HardcoreEnabled") == true
+		local hardcoreMult = 1
+		if hardcore and kind == "Daytime" then
+			hardcoreMult = 0.8
+		elseif hardcore and kind == "Nighttime" then
+			hardcoreMult = 1.25
+		end
+		local target = length * cycleScale() * hardcoreMult
 		if elapsed >= target then
 			return
 		end
@@ -69,6 +84,9 @@ function GameRunService.Start()
 	folder:SetAttribute("DevCycleScale", 1)
 	folder.Parent = ReplicatedStorage
 	physicalNights = 0
+	campaignDay = 1
+	endlessNights = 0
+	inEndless = false
 	publish()
 
 	task.spawn(function()
@@ -100,17 +118,40 @@ function GameRunService.Start()
 		-- passes through NextDay, then the next Daytime begins.
 		transitionTo("Daytime")
 		while true do
-			waitPhase(RunConfig.Cycle.DayLength)
+			waitPhase(RunConfig.Cycle.DayLength, "Daytime")
 			transitionTo("Sunset")
-			waitPhase(RunConfig.Cycle.SunsetLength)
+			waitPhase(RunConfig.Cycle.SunsetLength, "Sunset")
 			transitionTo("Nighttime")
-			waitPhase(RunConfig.Cycle.NightLength)
+			waitPhase(RunConfig.Cycle.NightLength, "Nighttime")
 			transitionTo("Dawn")
-			waitPhase(RunConfig.Cycle.DawnLength)
+			waitPhase(RunConfig.Cycle.DawnLength, "Dawn")
 			physicalNights += 1
-			transitionTo("NextDay")
-			publish()
-			transitionTo("Daytime")
+			if inEndless then
+				endlessNights += 1
+				transitionTo("NextDay")
+				publish()
+				transitionTo("Daytime")
+			else
+				local rescued = folder:GetAttribute("RescuedSurvivors") or 0
+				local beds = math.min(4, BuildingService.GetBedCount())
+				campaignDay = CampaignMath.nextCampaignDay(campaignDay, rescued, beds)
+				if CampaignMath.isVictory(campaignDay) then
+					local ending = rescued >= 4 and "CompleteRescue" or "Survival"
+					folder:SetAttribute("EndingType", ending)
+					transitionTo("Victory")
+					publish()
+					print(string.format("[GameRun] Campaign complete (%s ending, day %d) -> Endless Mode", ending, campaignDay))
+					task.wait(10)
+					inEndless = true
+					transitionTo("EndlessMode")
+					publish()
+					transitionTo("Daytime")
+				else
+					transitionTo("NextDay")
+					publish()
+					transitionTo("Daytime")
+				end
+			end
 		end
 	end)
 end
