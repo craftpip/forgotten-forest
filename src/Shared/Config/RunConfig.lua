@@ -40,6 +40,7 @@ RunConfig.Remotes = {
 	HarvestNode = "HarvestNode", -- client -> server, (node Instance)
 	AddCampfireFuel = "AddCampfireFuel", -- client -> server, ()
 	UpgradeCampfire = "UpgradeCampfire", -- client -> server, ()
+	Trade = "Trade", -- client -> server, (tradeId)
 	Attack = "Attack", -- client -> server, () melee swing request
 	CraftItem = "CraftItem", -- client -> server, (recipeId)
 	PlaceStructure = "PlaceStructure", -- client -> server, (structureId, Vector3, yawDegrees)
@@ -295,6 +296,20 @@ RunConfig.Weather = {
 	SupplyDropChancePerDay = 0.4,
 	SupplyDropMinDelaySeconds = 30,
 	SupplyDropMaxDelaySeconds = 70,
+}
+
+-- Merchant (Phase 15): rotating daily trades at the campfire wanderer.
+-- Each trade can be redeemed once per player per day (dawn resets).
+RunConfig.Merchant = {
+	Trades = {
+		{ Id = "cooked_meal", Name = "Cooked Meal", Give = { { Id = "wood", Count = 5 } }, Take = { { Id = "cooked_meat", Count = 1 } } },
+		{ Id = "bandage", Name = "Bandage", Give = { { Id = "berry", Count = 3 } }, Take = { { Id = "bandage", Count = 1 } } },
+		{ Id = "seeds", Name = "Seeds", Give = { { Id = "berry", Count = 2 } }, Take = { { Id = "seeds", Count = 2 } } },
+		{ Id = "stew", Name = "Stew", Give = { { Id = "raw_meat", Count = 2 } }, Take = { { Id = "stew", Count = 1 } } },
+		{ Id = "torch", Name = "Torch", Give = { { Id = "stick", Count = 3 } }, Take = { { Id = "torch", Count = 1 } } },
+		{ Id = "treasure", Name = "Golden Fish", Give = { { Id = "stone", Count = 15 } }, Take = { { Id = "golden_fish", Count = 1 } } },
+	},
+	MaxDistance = 14,
 }
 
 return RunConfig

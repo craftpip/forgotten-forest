@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
 local WorldGen = require(Shared:WaitForChild("Utilities"):WaitForChild("WorldGen"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local InteractionService = require(script.Parent:WaitForChild("InteractionService"))
 
 local A = RunConfig.Animals
@@ -182,7 +183,7 @@ end
 local function onAnimalDied(animal)
 	animal.dead = true
 	local model = animal.model
-	local meat = A.LootMeatBySpecies[animal.species] or 0
+	local meat = animal.companionOwner and 0 or (A.LootMeatBySpecies[animal.species] or 0)
 	if meat > 0 then
 		local dropped = workspace:FindFirstChild("DroppedItems")
 		if not dropped then
@@ -216,6 +217,30 @@ local function runAI(animal)
 		local humanoid = animal.humanoid
 		local nearest = nearestPlayer(root.Position)
 		local recentlyHurt = (os.clock() - animal.lastDamagedAt) < 5
+
+		if animal.companionOwner then
+			local ownerChar = animal.companionOwner.Character
+			local ownerRoot = ownerChar and ownerChar:FindFirstChild("HumanoidRootPart")
+			if ownerRoot then
+				local distToOwner = (ownerRoot.Position - root.Position).Magnitude
+				if animal.companionMode == "Follow" then
+					if distToOwner > 60 then
+						root.CFrame = CFrame.new(ownerRoot.Position + Vector3.new(3, 2, 3))
+					elseif distToOwner > 8 and os.clock() >= animal.nextPathAt then
+						animal.nextPathAt = os.clock() + 2
+						local dest = ownerRoot.Position
+						task.spawn(function()
+							moveAlongPath(animal, dest)
+						end)
+					end
+				end
+				task.wait(0.3)
+				continue
+			else
+				animal.companionOwner = nil
+				animal.companionMode = nil
+			end
+		end
 
 		if animal.species == "wolf" and nearest and nearest.distance <= A.WolfAggroRadius and not recentlyHurt then
 			-- Hunt: keep distance; bite inside attack range on cooldown.
@@ -285,6 +310,8 @@ local function spawnAnimalAtInternal(species, position)
 		home = root.Position,
 		rng = rng,
 		lastDamagedAt = -100,
+		companionOwner = nil,
+		companionMode = nil,
 		nextPathAt = 0,
 		attackReadyAt = 0,
 		dead = false,
@@ -299,6 +326,20 @@ local function spawnAnimalAtInternal(species, position)
 			onAnimalDied(animal)
 		end
 	end)
+	if species == "rabbit" then
+		local tamePrompt = Instance.new("ProximityPrompt")
+		tamePrompt.Name = "TamePrompt"
+		tamePrompt.ActionText = "Tame (Berry)"
+		tamePrompt.ObjectText = "Rabbit"
+		tamePrompt.MaxActivationDistance = 10
+		tamePrompt.HoldDuration = 0.5
+		tamePrompt.RequiresLineOfSight = false
+		tamePrompt.Parent = root
+		tamePrompt.Triggered:Connect(function(player)
+			AnimalService.AttemptTame(player, animal)
+		end)
+		animal.tamePrompt = tamePrompt
+	end
 	task.spawn(function()
 		runAI(animal)
 	end)
@@ -322,6 +363,65 @@ function AnimalService.SpawnAnimal(species)
 		end
 	end
 	return nil
+end
+
+local function companionCount(player)
+	local count = 0
+	for _, entry in ipairs(animals) do
+		if entry.companionOwner == player then
+			count += 1
+		end
+	end
+	return count
+end
+
+function AnimalService.AttemptTame(player, animal)
+	if not animal or animal.companionOwner or animal.species ~= "rabbit" then
+		return false
+	end
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local rt = char and char:FindFirstChild("HumanoidRootPart")
+	if not hum or hum.Health <= 0 or player:GetAttribute("Downed") == true or not rt then
+		return false
+	end
+	if (rt.Position - animal.root.Position).Magnitude > 10 then
+		return false
+	end
+	local limit = player:GetAttribute("ClassId") == "Beastmaster" and 2 or 1
+	if companionCount(player) >= limit then
+		return false
+	end
+	if InventoryService.CountItem(player, "berry") < 1 then
+		return false
+	end
+	if InventoryService.RemoveItemById(player, "berry", 1) < 1 then
+		return false
+	end
+	animal.companionOwner = player
+	animal.companionMode = "Follow"
+	animal.model:SetAttribute("Companion", true)
+	animal.model:SetAttribute("CompanionOwner", player.Name)
+	if animal.tamePrompt then
+		animal.tamePrompt.Enabled = false
+	end
+	local toggle = Instance.new("ProximityPrompt")
+	toggle.Name = "CompanionTogglePrompt"
+	toggle.ActionText = "Stay / Follow"
+	toggle.ObjectText = "Rabbit Companion"
+	toggle.MaxActivationDistance = 10
+	toggle.HoldDuration = 0.3
+	toggle.RequiresLineOfSight = false
+	toggle.Parent = animal.root
+	toggle.Triggered:Connect(function(p2)
+		local c = p2.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		if r and (r.Position - animal.root.Position).Magnitude <= 10 then
+			animal.companionMode = animal.companionMode == "Follow" and "Stay" or "Follow"
+			animal.model:SetAttribute("CompanionMode", animal.companionMode)
+		end
+	end)
+	return true
 end
 
 function AnimalService.Init()

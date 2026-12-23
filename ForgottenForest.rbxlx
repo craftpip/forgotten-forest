@@ -84,6 +84,7 @@ RunConfig.Remotes = {
 	HarvestNode = "HarvestNode", -- client -> server, (node Instance)
 	AddCampfireFuel = "AddCampfireFuel", -- client -> server, ()
 	UpgradeCampfire = "UpgradeCampfire", -- client -> server, ()
+	Trade = "Trade", -- client -> server, (tradeId)
 	Attack = "Attack", -- client -> server, () melee swing request
 	CraftItem = "CraftItem", -- client -> server, (recipeId)
 	PlaceStructure = "PlaceStructure", -- client -> server, (structureId, Vector3, yawDegrees)
@@ -339,6 +340,20 @@ RunConfig.Weather = {
 	SupplyDropChancePerDay = 0.4,
 	SupplyDropMinDelaySeconds = 30,
 	SupplyDropMaxDelaySeconds = 70,
+}
+
+-- Merchant (Phase 15): rotating daily trades at the campfire wanderer.
+-- Each trade can be redeemed once per player per day (dawn resets).
+RunConfig.Merchant = {
+	Trades = {
+		{ Id = "cooked_meal", Name = "Cooked Meal", Give = { { Id = "wood", Count = 5 } }, Take = { { Id = "cooked_meat", Count = 1 } } },
+		{ Id = "bandage", Name = "Bandage", Give = { { Id = "berry", Count = 3 } }, Take = { { Id = "bandage", Count = 1 } } },
+		{ Id = "seeds", Name = "Seeds", Give = { { Id = "berry", Count = 2 } }, Take = { { Id = "seeds", Count = 2 } } },
+		{ Id = "stew", Name = "Stew", Give = { { Id = "raw_meat", Count = 2 } }, Take = { { Id = "stew", Count = 1 } } },
+		{ Id = "torch", Name = "Torch", Give = { { Id = "stick", Count = 3 } }, Take = { { Id = "torch", Count = 1 } } },
+		{ Id = "treasure", Name = "Golden Fish", Give = { { Id = "stone", Count = 15 } }, Take = { { Id = "golden_fish", Count = 1 } } },
+	},
+	MaxDistance = 14,
 }
 
 return RunConfig
@@ -1768,6 +1783,11 @@ return WeatherMath
 			<Item class="RemoteEvent" referent="RBX83">
 				<Properties>
 					<string name="Name">PlaceStructure</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX98">
+				<Properties>
+					<string name="Name">Trade</string>
 				</Properties>
 			</Item>
 		</Item>
@@ -4090,6 +4110,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
 local WorldGen = require(Shared:WaitForChild("Utilities"):WaitForChild("WorldGen"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local InteractionService = require(script.Parent:WaitForChild("InteractionService"))
 
 local A = RunConfig.Animals
@@ -4257,7 +4278,7 @@ end
 local function onAnimalDied(animal)
 	animal.dead = true
 	local model = animal.model
-	local meat = A.LootMeatBySpecies[animal.species] or 0
+	local meat = animal.companionOwner and 0 or (A.LootMeatBySpecies[animal.species] or 0)
 	if meat > 0 then
 		local dropped = workspace:FindFirstChild("DroppedItems")
 		if not dropped then
@@ -4291,6 +4312,30 @@ local function runAI(animal)
 		local humanoid = animal.humanoid
 		local nearest = nearestPlayer(root.Position)
 		local recentlyHurt = (os.clock() - animal.lastDamagedAt) < 5
+
+		if animal.companionOwner then
+			local ownerChar = animal.companionOwner.Character
+			local ownerRoot = ownerChar and ownerChar:FindFirstChild("HumanoidRootPart")
+			if ownerRoot then
+				local distToOwner = (ownerRoot.Position - root.Position).Magnitude
+				if animal.companionMode == "Follow" then
+					if distToOwner > 60 then
+						root.CFrame = CFrame.new(ownerRoot.Position + Vector3.new(3, 2, 3))
+					elseif distToOwner > 8 and os.clock() >= animal.nextPathAt then
+						animal.nextPathAt = os.clock() + 2
+						local dest = ownerRoot.Position
+						task.spawn(function()
+							moveAlongPath(animal, dest)
+						end)
+					end
+				end
+				task.wait(0.3)
+				continue
+			else
+				animal.companionOwner = nil
+				animal.companionMode = nil
+			end
+		end
 
 		if animal.species == "wolf" and nearest and nearest.distance <= A.WolfAggroRadius and not recentlyHurt then
 			-- Hunt: keep distance; bite inside attack range on cooldown.
@@ -4360,6 +4405,8 @@ local function spawnAnimalAtInternal(species, position)
 		home = root.Position,
 		rng = rng,
 		lastDamagedAt = -100,
+		companionOwner = nil,
+		companionMode = nil,
 		nextPathAt = 0,
 		attackReadyAt = 0,
 		dead = false,
@@ -4374,6 +4421,20 @@ local function spawnAnimalAtInternal(species, position)
 			onAnimalDied(animal)
 		end
 	end)
+	if species == "rabbit" then
+		local tamePrompt = Instance.new("ProximityPrompt")
+		tamePrompt.Name = "TamePrompt"
+		tamePrompt.ActionText = "Tame (Berry)"
+		tamePrompt.ObjectText = "Rabbit"
+		tamePrompt.MaxActivationDistance = 10
+		tamePrompt.HoldDuration = 0.5
+		tamePrompt.RequiresLineOfSight = false
+		tamePrompt.Parent = root
+		tamePrompt.Triggered:Connect(function(player)
+			AnimalService.AttemptTame(player, animal)
+		end)
+		animal.tamePrompt = tamePrompt
+	end
 	task.spawn(function()
 		runAI(animal)
 	end)
@@ -4397,6 +4458,65 @@ function AnimalService.SpawnAnimal(species)
 		end
 	end
 	return nil
+end
+
+local function companionCount(player)
+	local count = 0
+	for _, entry in ipairs(animals) do
+		if entry.companionOwner == player then
+			count += 1
+		end
+	end
+	return count
+end
+
+function AnimalService.AttemptTame(player, animal)
+	if not animal or animal.companionOwner or animal.species ~= "rabbit" then
+		return false
+	end
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local rt = char and char:FindFirstChild("HumanoidRootPart")
+	if not hum or hum.Health <= 0 or player:GetAttribute("Downed") == true or not rt then
+		return false
+	end
+	if (rt.Position - animal.root.Position).Magnitude > 10 then
+		return false
+	end
+	local limit = player:GetAttribute("ClassId") == "Beastmaster" and 2 or 1
+	if companionCount(player) >= limit then
+		return false
+	end
+	if InventoryService.CountItem(player, "berry") < 1 then
+		return false
+	end
+	if InventoryService.RemoveItemById(player, "berry", 1) < 1 then
+		return false
+	end
+	animal.companionOwner = player
+	animal.companionMode = "Follow"
+	animal.model:SetAttribute("Companion", true)
+	animal.model:SetAttribute("CompanionOwner", player.Name)
+	if animal.tamePrompt then
+		animal.tamePrompt.Enabled = false
+	end
+	local toggle = Instance.new("ProximityPrompt")
+	toggle.Name = "CompanionTogglePrompt"
+	toggle.ActionText = "Stay / Follow"
+	toggle.ObjectText = "Rabbit Companion"
+	toggle.MaxActivationDistance = 10
+	toggle.HoldDuration = 0.3
+	toggle.RequiresLineOfSight = false
+	toggle.Parent = animal.root
+	toggle.Triggered:Connect(function(p2)
+		local c = p2.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		if r and (r.Position - animal.root.Position).Magnitude <= 10 then
+			animal.companionMode = animal.companionMode == "Follow" and "Stay" or "Follow"
+			animal.model:SetAttribute("CompanionMode", animal.companionMode)
+		end
+	end)
+	return true
 end
 
 function AnimalService.Init()
@@ -7074,6 +7194,189 @@ return WeatherService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX99">
+				<Properties>
+					<string name="Name">MerchantService</string>
+					<ProtectedString name="Source"><![CDATA[-- MerchantService (server, Phase 15): the campfire wanderer.
+-- A travelling merchant NPC sets up by the campfire after the first
+-- night. Trading is by client menu (MerchantClient -> Trade remote);
+-- the server validates distance, once-per-day-per-trade redemption,
+-- affordability, and capacity before swapping items atomically.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+local CampfireMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CampfireMath"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+local CampfireService = require(script.Parent:WaitForChild("CampfireService"))
+
+local M = RunConfig.Merchant
+local MerchantService = {}
+
+local merchantRoot = nil
+local redeemed = {} -- [Player] = { [tradeId] = true }
+local lastTradeAt = {}
+
+local TRADES_BY_ID = {}
+for _, trade in ipairs(M.Trades) do
+	TRADES_BY_ID[trade.Id] = trade
+end
+
+local function buildMerchant(position)
+	local model = Instance.new("Model")
+	model.Name = "Wanderer"
+	local base = CFrame.new(position)
+	local robe = Color3.fromRGB(70, 110, 105)
+	local function part(shape, size, offset, color, material, rot, isRoot)
+		local cf = base * CFrame.new(offset)
+		if rot then
+			cf *= rot
+		end
+		local p = Instance.new("Part")
+		p.Shape = shape
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = material
+		p.Anchored = false
+		p.CanCollide = false
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = model
+		return p
+	end
+	for _, sx in ipairs({ -0.45, 0.45 }) do
+		part(Enum.PartType.Cylinder, Vector3.new(2.2, 0.45, 0.45), Vector3.new(sx, 1.1, 0), Color3.fromRGB(70, 60, 80), Enum.Material.SmoothPlastic, CFrame.Angles(0, 0, math.rad(90)))
+	end
+	local root = part(Enum.PartType.Block, Vector3.new(1.8, 2.6, 1.0), Vector3.new(0, 3.4, 0), robe, Enum.Material.SmoothPlastic)
+	root.Name = "HumanoidRootPart"
+	part(Enum.PartType.Ball, Vector3.new(1.3, 1.4, 1.3), Vector3.new(0, 5.4, 0), Color3.fromRGB(215, 175, 145), Enum.Material.SmoothPlastic)
+	part(Enum.PartType.Cylinder, Vector3.new(0.5, 1.7, 1.7), Vector3.new(0, 6.3, 0), Color3.fromRGB(150, 120, 70), Enum.Material.Fabric, CFrame.Angles(0, 0, math.rad(90)))
+	part(Enum.PartType.Block, Vector3.new(1.4, 1.8, 0.8), Vector3.new(0, 3.2, 1.0), Color3.fromRGB(140, 100, 60), Enum.Material.Wood)
+
+	local humanoid = Instance.new("Humanoid")
+	humanoid.MaxHealth = 100
+	humanoid.Health = 100
+	humanoid.WalkSpeed = 0
+	humanoid.HipHeight = 2
+	humanoid.DisplayName = "Wanderer"
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+	humanoid.Parent = model
+	model.Parent = workspace
+	return model, root
+end
+
+local function attemptTrade(player, rawTradeId)
+	local tradeId = Validate.string(rawTradeId, 32)
+	local trade = tradeId and TRADES_BY_ID[tradeId] or nil
+	if not trade then
+		return false
+	end
+	local char = player.Character
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or player:GetAttribute("Downed") == true or not root or not merchantRoot then
+		return false
+	end
+	if (root.Position - merchantRoot.Position).Magnitude > M.MaxDistance then
+		return false
+	end
+	local now = os.clock()
+	local last = lastTradeAt[player]
+	if last and (now - last) < 0.25 then
+		return false
+	end
+	local mine = redeemed[player]
+	if mine and mine[trade.Id] then
+		return false
+	end
+	local counts = {}
+	for _, entry in ipairs(trade.Give) do
+		counts[entry.Id] = InventoryService.CountItem(player, entry.Id)
+	end
+	if not CampfireMath.canAfford(counts, trade.Give) then
+		return false
+	end
+	for _, entry in ipairs(trade.Take) do
+		if not InventoryService.CanFit(player, entry.Id, entry.Count) then
+			return false
+		end
+	end
+	lastTradeAt[player] = now
+	for _, entry in ipairs(trade.Give) do
+		InventoryService.RemoveItemById(player, entry.Id, entry.Count)
+	end
+	for _, entry in ipairs(trade.Take) do
+		InventoryService.AddItemForPlayer(player, entry.Id, entry.Count)
+	end
+	if not redeemed[player] then
+		redeemed[player] = {}
+	end
+	redeemed[player][trade.Id] = true
+	return true
+end
+
+function MerchantService.Init(tradeRemote)
+	if tradeRemote then
+		tradeRemote.OnServerEvent:Connect(function(player, rawTradeId)
+			attemptTrade(player, rawTradeId)
+		end)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		redeemed[player] = nil
+		lastTradeAt[player] = nil
+	end)
+
+	task.spawn(function()
+		local generated = workspace:WaitForChild("GeneratedWorld")
+		while generated:GetAttribute("Ready") ~= true do
+			task.wait(0.5)
+		end
+		local runFolder = ReplicatedStorage:WaitForChild("GameRun")
+		-- The wanderer arrives after the first night completes.
+		while (runFolder:GetAttribute("PhysicalNight") or 0) < 1 do
+			task.wait(1)
+		end
+		local pitPos = CampfireService.GetPitPosition()
+		if not pitPos then
+			task.wait(2)
+			pitPos = CampfireService.GetPitPosition()
+		end
+		if pitPos then
+			local model, root = buildMerchant(pitPos + Vector3.new(5, 3, -4))
+			merchantRoot = root
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.Name = "TradePrompt"
+			prompt.ActionText = "Trade"
+			prompt.ObjectText = "Wanderer"
+			prompt.MaxActivationDistance = M.MaxDistance
+			prompt.HoldDuration = 0.3
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = root
+			print("[ForgottenForest] The Wanderer (merchant) has arrived at camp")
+		end
+
+		local lastPhase = nil
+		while true do
+			task.wait(1)
+			local phase = runFolder:GetAttribute("State")
+			if phase == "Dawn" and lastPhase ~= "Dawn" then
+				redeemed = {}
+			end
+			lastPhase = phase
+		end
+	end)
+end
+
+MerchantService.AttemptTrade = attemptTrade
+
+return MerchantService
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 			<Item class="Script" referent="RBX34">
 				<Properties>
@@ -7116,6 +7419,7 @@ local selectRemote = ensureRemote(RunConfig.Remotes.SelectSlot)
 local harvestRemote = ensureRemote(RunConfig.Remotes.HarvestNode)
 local fuelRemote = ensureRemote(RunConfig.Remotes.AddCampfireFuel)
 local upgradeRemote = ensureRemote(RunConfig.Remotes.UpgradeCampfire)
+local tradeRemote = ensureRemote(RunConfig.Remotes.Trade)
 local attackRemote = ensureRemote(RunConfig.Remotes.Attack)
 local craftRemote = ensureRemote(RunConfig.Remotes.CraftItem)
 local placeRemote = ensureRemote(RunConfig.Remotes.PlaceStructure)
@@ -7141,6 +7445,7 @@ local QuestService = require(Services:WaitForChild("QuestService"))
 local RaidService = require(Services:WaitForChild("RaidService"))
 local DungeonService = require(Services:WaitForChild("DungeonService"))
 local WeatherService = require(Services:WaitForChild("WeatherService"))
+local MerchantService = require(Services:WaitForChild("MerchantService"))
 local LootService = require(Services:WaitForChild("LootService"))
 
 MovementStateService.Init(movementRemote)
@@ -7167,9 +7472,10 @@ QuestService.Init()
 RaidService.Init()
 DungeonService.Init()
 WeatherService.Init()
+MerchantService.Init(tradeRemote)
 LootService.Init()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService, LootService, QuestService, RaidService, DungeonService, WeatherService)
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService, LootService, QuestService, RaidService, DungeonService, WeatherService, MerchantService)
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -9049,6 +9355,148 @@ RunService.RenderStepped:Connect(function()
 	local camera = workspace.CurrentCamera
 	if camera and emitter.Rate > 0 then
 		emitterPart.CFrame = camera.CFrame * CFrame.new(0, 6, 0)
+	end
+end)
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX100">
+				<Properties>
+					<string name="Name">MerchantClient</string>
+					<ProtectedString name="Source"><![CDATA[-- MerchantClient (client, Phase 15): trade menu.
+-- T (or the TRADE touch button) toggles the panel near the wanderer.
+-- Affordability tint comes from the server InventorySnapshot; the
+-- server MerchantService revalidates distance, daily redemption,
+-- materials, and capacity on every trade request.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
+local InventoryMath = require(Shared:WaitForChild("Utilities"):WaitForChild("InventoryMath"))
+
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local tradeRemote = remotes:WaitForChild("Trade")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MerchantHUD"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local panel = Instance.new("Frame")
+panel.Name = "TradePanel"
+panel.Parent = gui
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.new(0.5, 0, 0.45, 0)
+panel.Size = UDim2.new(0, 400, 0, 360)
+panel.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+panel.BackgroundTransparency = 0.08
+panel.BorderSizePixel = 0
+panel.Visible = false
+local panelCorner = Instance.new("UICorner")
+panelCorner.CornerRadius = UDim.new(0, 12)
+panelCorner.Parent = panel
+
+local title = Instance.new("TextLabel")
+title.Parent = panel
+title.Position = UDim2.new(0, 14, 0, 10)
+title.Size = UDim2.new(1, -28, 0, 22)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 15
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Text = "WANDERER — trades (once per day each)"
+
+local buttons = {}
+for i, trade in ipairs(RunConfig.Merchant.Trades) do
+	local function describe(entries)
+		local parts = {}
+		for _, entry in ipairs(entries) do
+			table.insert(parts, entry.Id .. " x" .. tostring(entry.Count))
+		end
+		return table.concat(parts, ", ")
+	end
+	local button = Instance.new("TextButton")
+	button.Name = "Trade_" .. trade.Id
+	button.Parent = panel
+	button.Position = UDim2.new(0, 14, 0, 40 + (i - 1) * 48)
+	button.Size = UDim2.new(1, -28, 0, 42)
+	button.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+	button.BorderSizePixel = 0
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = 13
+	button.TextColor3 = Color3.fromRGB(235, 238, 245)
+	button.Text = describe(trade.Give) .. "  ->  " .. describe(trade.Take)
+	local buttonCorner = Instance.new("UICorner")
+	buttonCorner.CornerRadius = UDim.new(0, 8)
+	buttonCorner.Parent = button
+	local tradeId = trade.Id
+	button.MouseButton1Click:Connect(function()
+		tradeRemote:FireServer(tradeId)
+	end)
+	buttons[trade.Id] = { Button = button, Trade = trade }
+end
+
+local toggleButton = Instance.new("TextButton")
+toggleButton.Name = "TradeToggle"
+toggleButton.Parent = gui
+toggleButton.Position = UDim2.new(0, 16, 0, 438)
+toggleButton.Size = UDim2.new(0, 84, 0, 44)
+toggleButton.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+toggleButton.BackgroundTransparency = 0.15
+toggleButton.BorderSizePixel = 0
+toggleButton.Font = Enum.Font.GothamBold
+toggleButton.TextSize = 14
+toggleButton.TextColor3 = Color3.fromRGB(225, 229, 238)
+toggleButton.Text = "TRADE"
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 10)
+toggleCorner.Parent = toggleButton
+
+local function refreshAffordability()
+	local slots = InventoryMath.decodeSnapshot(player:GetAttribute("InventorySnapshot"), 13)
+	local counts = {}
+	for _, slot in ipairs(slots) do
+		if slot then
+			counts[slot.Id] = (counts[slot.Id] or 0) + slot.Count
+		end
+	end
+	for _, entry in pairs(buttons) do
+		local affordable = true
+		for _, give in ipairs(entry.Trade.Give) do
+			if (counts[give.Id] or 0) < give.Count then
+				affordable = false
+			end
+		end
+		entry.Button.BackgroundColor3 = affordable
+			and Color3.fromRGB(52, 84, 56)
+			or Color3.fromRGB(28, 31, 40)
+	end
+end
+
+local function togglePanel()
+	panel.Visible = not panel.Visible
+	if panel.Visible then
+		refreshAffordability()
+	end
+end
+
+toggleButton.MouseButton1Click:Connect(togglePanel)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.T then
+		togglePanel()
+	end
+end)
+player:GetAttributeChangedSignal("InventorySnapshot"):Connect(function()
+	if panel.Visible then
+		refreshAffordability()
 	end
 end)
 ]]></ProtectedString>
