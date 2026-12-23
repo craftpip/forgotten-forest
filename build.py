@@ -79,6 +79,8 @@ loot_service_src = read_src("Server/LootService.lua")
 map_client_src = read_src("MapClient.client.lua")
 quest_service_src = read_src("Server/QuestService.lua")
 quest_client_src = read_src("QuestClient.client.lua")
+raid_service_src = read_src("Server/RaidService.lua")
+dungeon_service_src = read_src("Server/DungeonService.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
 
 
@@ -207,7 +209,9 @@ server_script_children = folder_item(
     + script_item("RBX81", "ModuleScript", "BuildingService", building_service_src)
     + script_item("RBX87", "ModuleScript", "FishingService", fishing_service_src)
     + script_item("RBX89", "ModuleScript", "LootService", loot_service_src)
-    + script_item("RBX91", "ModuleScript", "QuestService", quest_service_src),
+    + script_item("RBX91", "ModuleScript", "QuestService", quest_service_src)
+    + script_item("RBX93", "ModuleScript", "RaidService", raid_service_src)
+    + script_item("RBX94", "ModuleScript", "DungeonService", dungeon_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">

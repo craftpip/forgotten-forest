@@ -257,6 +257,31 @@ RunConfig.Quests = {
 	FollowSpeed = 15,
 }
 
+-- Raids/dungeon/boss (MASTER_PLAN Phase 13).
+RunConfig.Raids = {
+	MinPhysicalNight = 1,
+	ChancePerNight = 0.65,
+	RaiderCount = 3,
+	RaiderHealth = 50,
+	RaiderSpeed = 18,
+	RaiderDamage = 7,
+	StructureDamage = 10,
+	AttackCooldownSeconds = 1.2,
+}
+
+RunConfig.Dungeon = {
+	CenterX = 300,
+	CenterY = -80,
+	CenterZ = -200,
+	RoomSize = 24,
+	BossHealth = 600,
+	BossSpeed = 17,
+	BossBiteDamage = 20,
+	BossSlamDamage = 25,
+	BossAttackCooldownSeconds = 3,
+	BossSlamTelegraphSeconds = 1,
+}
+
 -- Loot containers (Phase 11/14): guaranteed item(s) plus weighted rolls.
 -- Respawn resets containers at dawn.
 RunConfig.Loot = {

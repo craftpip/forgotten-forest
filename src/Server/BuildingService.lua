@@ -305,6 +305,7 @@ local function buildStructure(entry)
 	local main = builder(model, base, def)
 	model.WorldPivot = main.CFrame
 	model:SetAttribute("StructureId", def.Id)
+	model:SetAttribute("StructureHealth", entry.health or def.Health or 100)
 	model.Parent = ensureFolder()
 	entry.model = model
 	entry.rootPart = main
@@ -402,6 +403,7 @@ local function attemptPlace(player, rawId, rawPosition, rawYaw)
 		InventoryService.RemoveItemById(player, costEntry.Id, costEntry.Count)
 	end
 	local entry = {
+		health = def.Health or 100,
 		def = def,
 		pos = finalPos,
 		yawDegrees = yaw,
@@ -494,6 +496,34 @@ end
 
 function BuildingService.GetStructureCount()
 	return #structures
+end
+
+-- Damage from raids/enemies. Returns true while the structure stands.
+function BuildingService.DamageStructure(entry, amount)
+	if not entry or not entry.model or not entry.model.Parent then
+		return false
+	end
+	entry.health = (entry.health or 100) - (amount or 0)
+	entry.model:SetAttribute("StructureHealth", math.max(0, entry.health))
+	if entry.health > 0 then
+		return true
+	end
+	for i, candidate in ipairs(structures) do
+		if candidate == entry then
+			table.remove(structures, i)
+			break
+		end
+	end
+	entry.model:Destroy()
+	return false
+end
+
+function BuildingService.GetStructures()
+	local result = {}
+	for _, entry in ipairs(structures) do
+		table.insert(result, entry)
+	end
+	return result
 end
 
 BuildingService.AttemptPlace = attemptPlace
