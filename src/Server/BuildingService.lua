@@ -21,6 +21,8 @@ local FarmingMath = require(Shared:WaitForChild("Utilities"):WaitForChild("Farmi
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
 local CampfireService = require(script.Parent:WaitForChild("CampfireService"))
+local ClassService = require(script.Parent:WaitForChild("ClassService"))
+local ClassMath = require(Shared:WaitForChild("Utilities"):WaitForChild("ClassMath"))
 
 local BuildingService = {}
 
@@ -165,7 +167,7 @@ local function refreshCropStage(entry)
 	local farm = entry.farm
 	local stage = 0
 	if farm and farm.planted then
-		local growSeconds = FarmingMath.effectiveGrowSeconds(FARM_GROW_SECONDS, farm.watered)
+		local growSeconds = FarmingMath.effectiveGrowSeconds(farm.planterClass == "farmer" and FARM_GROW_SECONDS * 0.75 or FARM_GROW_SECONDS, farm.watered)
 		stage = FarmingMath.growthStage(os.clock() - farm.plantedAt, growSeconds)
 	end
 	if farm then
@@ -244,6 +246,7 @@ local function registerPrompts(entry)
 				plantedItem = "berry"
 			end
 			if plantedItem then
+				entry.farm.planterClass = player:GetAttribute("ClassId")
 				entry.farm.planted = true
 				entry.farm.ready = false
 				entry.farm.watered = false
@@ -268,7 +271,7 @@ local function registerPrompts(entry)
 			if not inRange(player, entry) or not entry.farm.ready then
 				return
 			end
-			local seedBonus = Random.new():NextNumber() < 0.5
+			local seedBonus = entry.farm.planterClass == "farmer" or Random.new():NextNumber() < 0.5
 			if not InventoryService.CanFit(player, "berry", 3) then
 				return
 			end
@@ -390,18 +393,24 @@ local function attemptPlace(player, rawId, rawPosition, rawYaw)
 			return false
 		end
 	end
-	-- Affordability.
-	local counts = {}
+	-- Affordability (engineers pay 20% less per entry, rounded up).
+	local isEngineer = player:GetAttribute("ClassId") == "engineer"
+	local effectiveCost = {}
 	for _, costEntry in ipairs(def.Cost) do
+		table.insert(effectiveCost, { Id = costEntry.Id, Count = ClassMath.discountedCost(costEntry.Count, isEngineer) })
+	end
+	local counts = {}
+	for _, costEntry in ipairs(effectiveCost) do
 		counts[costEntry.Id] = InventoryService.CountItem(player, costEntry.Id)
 	end
-	if not CampfireMath.canAfford(counts, def.Cost) then
+	if not CampfireMath.canAfford(counts, effectiveCost) then
 		return false
 	end
 	lastPlaceAt[player] = now
-	for _, costEntry in ipairs(def.Cost) do
+	for _, costEntry in ipairs(effectiveCost) do
 		InventoryService.RemoveItemById(player, costEntry.Id, costEntry.Count)
 	end
+	ClassService.AddXP(player, 15)
 	local entry = {
 		health = def.Health or 100,
 		def = def,
@@ -464,7 +473,7 @@ function BuildingService.Init(placeRemote)
 			task.wait(1)
 			for _, entry in ipairs(structures) do
 				if entry.farm and entry.farm.planted then
-					local growSeconds = FarmingMath.effectiveGrowSeconds(FARM_GROW_SECONDS, entry.farm.watered)
+					local growSeconds = FarmingMath.effectiveGrowSeconds(entry.farm.planterClass == "farmer" and FARM_GROW_SECONDS * 0.75 or FARM_GROW_SECONDS, entry.farm.watered)
 					if not entry.farm.ready and FarmingMath.isReady(os.clock() - entry.farm.plantedAt, growSeconds) then
 						entry.farm.ready = true
 						entry.model:SetAttribute("CropReady", true)

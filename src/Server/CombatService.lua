@@ -17,6 +17,7 @@ local CombatMath = require(Shared:WaitForChild("Utilities"):WaitForChild("Combat
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
 local AnimalService = require(script.Parent:WaitForChild("AnimalService"))
+local ClassService = require(script.Parent:WaitForChild("ClassService"))
 
 local Combat = RunConfig.Combat
 local CombatService = {}
@@ -100,7 +101,11 @@ local function attemptAttack(player)
 		return false
 	end
 	local target = candidates[index].Animal
+	if player:GetAttribute("ClassId") == "hunter" then
+		damage = math.floor(damage * 1.25 + 0.5)
+	end
 	target.Humanoid:TakeDamage(damage)
+	ClassService.AddXP(player, 10)
 	-- Small knockback away from the attacker (server physics).
 	local away = (target.Root.Position - root.Position)
 	if away.Magnitude > 0.01 then

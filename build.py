@@ -85,6 +85,10 @@ weather_service_src = read_src("Server/WeatherService.lua")
 weather_client_src = read_src("WeatherClient.client.lua")
 merchant_service_src = read_src("Server/MerchantService.lua")
 merchant_client_src = read_src("MerchantClient.client.lua")
+class_defs_src = read_src("Shared/Config/ClassDefinitions.lua")
+class_math_src = read_src("Shared/Utilities/ClassMath.lua")
+class_service_src = read_src("Server/ClassService.lua")
+class_client_src = read_src("ClassClient.client.lua")
 raid_service_src = read_src("Server/RaidService.lua")
 dungeon_service_src = read_src("Server/DungeonService.lua")
 bootstrap_src = read_src("Server/ServerBootstrap.server.lua")
@@ -158,7 +162,8 @@ shared_children = folder_item(
     + script_item("RBX53", "ModuleScript", "ItemDefinitions", item_defs_src)
     + script_item("RBX77", "ModuleScript", "RecipeDefinitions", recipe_defs_src)
     + script_item("RBX78", "ModuleScript", "BuildingDefinitions", building_defs_src)
-    + script_item("RBX88", "ModuleScript", "LootDefinitions", loot_defs_src),
+    + script_item("RBX88", "ModuleScript", "LootDefinitions", loot_defs_src)
+    + script_item("RBX102", "ModuleScript", "ClassDefinitions", class_defs_src),
 ) + folder_item(
     "RBX23",
     "Utilities",
@@ -174,7 +179,8 @@ shared_children = folder_item(
     + script_item("RBX79", "ModuleScript", "CraftingMath", crafting_math_src)
     + script_item("RBX86", "ModuleScript", "FarmingMath", farming_math_src)
     + script_item("RBX95", "ModuleScript", "WeatherMath", weather_math_src)
-    + script_item("RBX101", "ModuleScript", "CampaignMath", campaign_math_src),
+    + script_item("RBX101", "ModuleScript", "CampaignMath", campaign_math_src)
+    + script_item("RBX103", "ModuleScript", "ClassMath", class_math_src),
 )
 
 replicated_storage_children = (
@@ -193,7 +199,8 @@ replicated_storage_children = (
         + plain_item("RBX72", "RemoteEvent", "Attack")
         + plain_item("RBX82", "RemoteEvent", "CraftItem")
         + plain_item("RBX83", "RemoteEvent", "PlaceStructure")
-        + plain_item("RBX98", "RemoteEvent", "Trade"),
+        + plain_item("RBX98", "RemoteEvent", "Trade")
+        + plain_item("RBX104", "RemoteEvent", "SelectClass"),
     )
     + folder_item("RBX29", "DevSettings", "")
 )
@@ -222,7 +229,8 @@ server_script_children = folder_item(
     + script_item("RBX93", "ModuleScript", "RaidService", raid_service_src)
     + script_item("RBX94", "ModuleScript", "DungeonService", dungeon_service_src)
     + script_item("RBX96", "ModuleScript", "WeatherService", weather_service_src)
-    + script_item("RBX99", "ModuleScript", "MerchantService", merchant_service_src),
+    + script_item("RBX99", "ModuleScript", "MerchantService", merchant_service_src)
+    + script_item("RBX105", "ModuleScript", "ClassService", class_service_src),
 ) + script_item("RBX34", "Script", "ServerBootstrap", bootstrap_src)
 
 document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
@@ -320,6 +328,12 @@ document = f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi
 				<Properties>
 					<string name="Name">MerchantClient</string>
 					<ProtectedString name="Source"><![CDATA[{merchant_client_src}]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX106">
+				<Properties>
+					<string name="Name">ClassClient</string>
+					<ProtectedString name="Source"><![CDATA[{class_client_src}]]></ProtectedString>
 				</Properties>
 			</Item>
 		</Item>

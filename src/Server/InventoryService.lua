@@ -164,7 +164,11 @@ function InventoryService.Init(remotes)
 			applied = SurvivalService.AddHunger(player, def.FoodValue) ~= nil or applied
 		end
 		if def.HealValue and def.HealValue > 0 then
-			applied = SurvivalService.Heal(player, def.HealValue) or applied
+			local healAmount = def.HealValue
+			if player:GetAttribute("ClassId") == "medic" then
+				healAmount *= 1.5
+			end
+			applied = SurvivalService.Heal(player, healAmount) or applied
 		end
 		if not applied then
 			return

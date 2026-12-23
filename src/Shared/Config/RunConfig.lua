@@ -41,6 +41,7 @@ RunConfig.Remotes = {
 	AddCampfireFuel = "AddCampfireFuel", -- client -> server, ()
 	UpgradeCampfire = "UpgradeCampfire", -- client -> server, ()
 	Trade = "Trade", -- client -> server, (tradeId)
+	SelectClass = "SelectClass", -- client -> server, (classId)
 	Attack = "Attack", -- client -> server, () melee swing request
 	CraftItem = "CraftItem", -- client -> server, (recipeId)
 	PlaceStructure = "PlaceStructure", -- client -> server, (structureId, Vector3, yawDegrees)

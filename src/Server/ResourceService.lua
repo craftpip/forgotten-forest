@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
 local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+local ClassService = require(script.Parent:WaitForChild("ClassService"))
 
 local R = RunConfig.Resources
 local ResourceService = {}
@@ -124,16 +125,26 @@ local function attemptHarvest(player, instance)
 	if (root.Position - node.rootPart.Position).Magnitude > R.MaxDistance then
 		return false
 	end
+	-- Lumberjack passive: +1 wood from trees.
+	local yields = node.yields
+	if node.type == "tree" and player:GetAttribute("ClassId") == "lumberjack" then
+		yields = {}
+		for _, entry in ipairs(node.yields) do
+			local bonus = entry.Id == "wood" and 1 or 0
+			table.insert(yields, { Id = entry.Id, Count = entry.Count + bonus })
+		end
+	end
 	-- Capacity pre-check for every yield before any node damage.
-	for _, yield in ipairs(node.yields) do
+	for _, yield in ipairs(yields) do
 		if not InventoryService.CanFit(player, yield.Id, yield.Count) then
 			return false
 		end
 	end
 	lastHarvestAt[player] = now
-	for _, yield in ipairs(node.yields) do
+	for _, yield in ipairs(yields) do
 		InventoryService.AddItemForPlayer(player, yield.Id, yield.Count)
 	end
+	ClassService.AddXP(player, 5)
 	node.health -= 1
 	instance:SetAttribute("ResourceHealth", node.health)
 	if node.health <= 0 then

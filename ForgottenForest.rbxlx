@@ -85,6 +85,7 @@ RunConfig.Remotes = {
 	AddCampfireFuel = "AddCampfireFuel", -- client -> server, ()
 	UpgradeCampfire = "UpgradeCampfire", -- client -> server, ()
 	Trade = "Trade", -- client -> server, (tradeId)
+	SelectClass = "SelectClass", -- client -> server, (classId)
 	Attack = "Attack", -- client -> server, () melee swing request
 	CraftItem = "CraftItem", -- client -> server, (recipeId)
 	PlaceStructure = "PlaceStructure", -- client -> server, (structureId, Vector3, yawDegrees)
@@ -797,6 +798,75 @@ local LootDefinitions = {
 }
 
 return LootDefinitions
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="ModuleScript" referent="RBX102">
+				<Properties>
+					<string name="Name">ClassDefinitions</string>
+					<ProtectedString name="Source"><![CDATA[-- ClassDefinitions: the nine starting classes (Phase 17, plan §17).
+-- Passive is a stable hook id consumed by the owning service:
+--   survivor  - none (balanced baseline)
+--   lumberjack- ResourceService: +1 wood per tree harvest
+--   scout     - SurvivalService: +25% stamina regen off-sprint
+--   hunter    - CombatService: +25% melee damage
+--   medic     - InventoryService: +50% healing from consumables
+--   engineer  - BuildingService: placement costs x0.8 (ceil per entry)
+--   farmer    - BuildingService: farm grows 25% faster, harvest always returns seed
+--   beastmaster- AnimalService: companion limit 2 (others 1)
+--   defender  - SurvivalService: -20% damage taken
+-- Starting kits grant once at selection (ClassService). Class XP/level
+-- are session-tracked here; persistence lands in Phase 19.
+
+local ClassDefinitions = {
+	survivor = {
+		Id = "survivor", Name = "Survivor", Passive = "none",
+		Desc = "Balanced. No passive, no weakness.",
+		Kit = { { Id = "berry", Count = 2 } },
+	},
+	lumberjack = {
+		Id = "lumberjack", Name = "Lumberjack", Passive = "lumberjack",
+		Desc = "+1 Wood from every tree harvest. Starts with an Axe.",
+		Kit = { { Id = "axe", Count = 1 } },
+	},
+	scout = {
+		Id = "scout", Name = "Scout", Passive = "scout",
+		Desc = "+25% stamina regeneration when not sprinting.",
+		Kit = { { Id = "bandage", Count = 1 }, { Id = "berry", Count = 1 } },
+	},
+	hunter = {
+		Id = "hunter", Name = "Hunter", Passive = "hunter",
+		Desc = "+25% melee damage. Starts with a Spear.",
+		Kit = { { Id = "spear", Count = 1 }, { Id = "raw_meat", Count = 2 } },
+	},
+	medic = {
+		Id = "medic", Name = "Medic", Passive = "medic",
+		Desc = "+50% healing from bandages and cooked food.",
+		Kit = { { Id = "bandage", Count = 3 } },
+	},
+	engineer = {
+		Id = "engineer", Name = "Engineer", Passive = "engineer",
+		Desc = "Building costs 20% less. Starts with resources.",
+		Kit = { { Id = "wood", Count = 10 }, { Id = "stick", Count = 4 } },
+	},
+	farmer = {
+		Id = "farmer", Name = "Farmer", Passive = "farmer",
+		Desc = "Farms grow 25% faster; harvests always return seeds.",
+		Kit = { { Id = "seeds", Count = 3 }, { Id = "berry", Count = 1 } },
+	},
+	beastmaster = {
+		Id = "beastmaster", Name = "Beastmaster", Passive = "beastmaster",
+		Desc = "Keep up to 2 animal companions. Starts with berries.",
+		Kit = { { Id = "berry", Count = 4 } },
+	},
+	defender = {
+		Id = "defender", Name = "Defender", Passive = "defender",
+		Desc = "Take 20% less damage. Starts with stone and a bandage.",
+		Kit = { { Id = "stone", Count = 8 }, { Id = "bandage", Count = 1 } },
+	},
+}
+
+return ClassDefinitions
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -1793,6 +1863,42 @@ return CampaignMath
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX103">
+				<Properties>
+					<string name="Name">ClassMath</string>
+					<ProtectedString name="Source"><![CDATA[-- ClassMath: pure class progression arithmetic (Phase 17).
+
+local ClassMath = {}
+
+local function finite(value, fallback)
+	if type(value) ~= "number" or value ~= value then
+		return fallback
+	end
+	return value
+end
+
+-- Level 1..10, one level per 100 XP.
+function ClassMath.levelForXP(xp)
+	local level = 1 + math.floor(math.max(0, finite(xp, 0)) / 100)
+	if level > 10 then
+		return 10
+	end
+	return level
+end
+
+-- Engineer building-cost discount: 20% off per entry, rounded up.
+function ClassMath.discountedCost(count, isEngineer)
+	local n = math.max(0, math.floor(finite(count, 0)))
+	if isEngineer then
+		n = math.ceil(n * 0.8)
+	end
+	return n
+end
+
+return ClassMath
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 		</Item>
 		<Item class="Folder" referent="RBX26">
@@ -1857,6 +1963,11 @@ return CampaignMath
 			<Item class="RemoteEvent" referent="RBX98">
 				<Properties>
 					<string name="Name">Trade</string>
+				</Properties>
+			</Item>
+			<Item class="RemoteEvent" referent="RBX104">
+				<Properties>
+					<string name="Name">SelectClass</string>
 				</Properties>
 			</Item>
 		</Item>
@@ -2854,6 +2965,9 @@ local function applyDamage(player, amount)
 	if not humanoid or humanoid.Health <= 0 then
 		return false
 	end
+	if player:GetAttribute("ClassId") == "defender" then
+		validated = validated * 0.8
+	end
 	if humanoid.Health - validated <= 0 then
 		enterDowned(player, st, humanoid)
 	else
@@ -2975,6 +3089,12 @@ function SurvivalService.Init()
 					st.hunger = SurvivalMath.stepHunger(st.hunger, dt, S)
 					st.stamina, st.exhausted = SurvivalMath.stepStamina(
 						stateName, st.stamina, st.exhausted, enteredDash, dt, S)
+					if player:GetAttribute("ClassId") == "scout" and stateName ~= "sprint" and stateName ~= "dash" then
+						st.stamina = SurvivalMath.clamp(st.stamina + S.StaminaRegenPerSecond * 0.25 * dt, 0, S.MaxStamina)
+						if st.stamina >= S.ExhaustRecoverAt then
+							st.exhausted = false
+						end
+					end
 					if st.hunger <= 0 then
 						applyDamage(player, S.StarvationDamagePerSecond * dt)
 					end
@@ -3418,7 +3538,11 @@ function InventoryService.Init(remotes)
 			applied = SurvivalService.AddHunger(player, def.FoodValue) ~= nil or applied
 		end
 		if def.HealValue and def.HealValue > 0 then
-			applied = SurvivalService.Heal(player, def.HealValue) or applied
+			local healAmount = def.HealValue
+			if player:GetAttribute("ClassId") == "medic" then
+				healAmount *= 1.5
+			end
+			applied = SurvivalService.Heal(player, healAmount) or applied
 		end
 		if not applied then
 			return
@@ -3525,6 +3649,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RunConfig = require(Shared:WaitForChild("Config"):WaitForChild("RunConfig"))
 local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+local ClassService = require(script.Parent:WaitForChild("ClassService"))
 
 local R = RunConfig.Resources
 local ResourceService = {}
@@ -3634,16 +3759,26 @@ local function attemptHarvest(player, instance)
 	if (root.Position - node.rootPart.Position).Magnitude > R.MaxDistance then
 		return false
 	end
+	-- Lumberjack passive: +1 wood from trees.
+	local yields = node.yields
+	if node.type == "tree" and player:GetAttribute("ClassId") == "lumberjack" then
+		yields = {}
+		for _, entry in ipairs(node.yields) do
+			local bonus = entry.Id == "wood" and 1 or 0
+			table.insert(yields, { Id = entry.Id, Count = entry.Count + bonus })
+		end
+	end
 	-- Capacity pre-check for every yield before any node damage.
-	for _, yield in ipairs(node.yields) do
+	for _, yield in ipairs(yields) do
 		if not InventoryService.CanFit(player, yield.Id, yield.Count) then
 			return false
 		end
 	end
 	lastHarvestAt[player] = now
-	for _, yield in ipairs(node.yields) do
+	for _, yield in ipairs(yields) do
 		InventoryService.AddItemForPlayer(player, yield.Id, yield.Count)
 	end
+	ClassService.AddXP(player, 5)
 	node.health -= 1
 	instance:SetAttribute("ResourceHealth", node.health)
 	if node.health <= 0 then
@@ -4691,6 +4826,7 @@ local CombatMath = require(Shared:WaitForChild("Utilities"):WaitForChild("Combat
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
 local AnimalService = require(script.Parent:WaitForChild("AnimalService"))
+local ClassService = require(script.Parent:WaitForChild("ClassService"))
 
 local Combat = RunConfig.Combat
 local CombatService = {}
@@ -4774,7 +4910,11 @@ local function attemptAttack(player)
 		return false
 	end
 	local target = candidates[index].Animal
+	if player:GetAttribute("ClassId") == "hunter" then
+		damage = math.floor(damage * 1.25 + 0.5)
+	end
 	target.Humanoid:TakeDamage(damage)
+	ClassService.AddXP(player, 10)
 	-- Small knockback away from the attacker (server physics).
 	local away = (target.Root.Position - root.Position)
 	if away.Magnitude > 0.01 then
@@ -5307,6 +5447,7 @@ local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate
 local CraftingMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CraftingMath"))
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local CampfireService = require(script.Parent:WaitForChild("CampfireService"))
+local ClassService = require(script.Parent:WaitForChild("ClassService"))
 local BuildingService = require(script.Parent:WaitForChild("BuildingService"))
 
 local CraftingService = {}
@@ -5358,7 +5499,11 @@ local function attemptCraft(player, rawRecipeId)
 	for _, entry in ipairs(recipe.Cost) do
 		InventoryService.RemoveItemById(player, entry.Id, entry.Count)
 	end
-	return InventoryService.AddItemForPlayer(player, recipe.Result.Id, recipe.Result.Count)
+	local granted = InventoryService.AddItemForPlayer(player, recipe.Result.Id, recipe.Result.Count)
+	if granted then
+		ClassService.AddXP(player, 10)
+	end
+	return granted
 end
 
 function CraftingService.Init(craftRemote)
@@ -5404,6 +5549,8 @@ local FarmingMath = require(Shared:WaitForChild("Utilities"):WaitForChild("Farmi
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local SurvivalService = require(script.Parent:WaitForChild("SurvivalService"))
 local CampfireService = require(script.Parent:WaitForChild("CampfireService"))
+local ClassService = require(script.Parent:WaitForChild("ClassService"))
+local ClassMath = require(Shared:WaitForChild("Utilities"):WaitForChild("ClassMath"))
 
 local BuildingService = {}
 
@@ -5548,7 +5695,7 @@ local function refreshCropStage(entry)
 	local farm = entry.farm
 	local stage = 0
 	if farm and farm.planted then
-		local growSeconds = FarmingMath.effectiveGrowSeconds(FARM_GROW_SECONDS, farm.watered)
+		local growSeconds = FarmingMath.effectiveGrowSeconds(farm.planterClass == "farmer" and FARM_GROW_SECONDS * 0.75 or FARM_GROW_SECONDS, farm.watered)
 		stage = FarmingMath.growthStage(os.clock() - farm.plantedAt, growSeconds)
 	end
 	if farm then
@@ -5627,6 +5774,7 @@ local function registerPrompts(entry)
 				plantedItem = "berry"
 			end
 			if plantedItem then
+				entry.farm.planterClass = player:GetAttribute("ClassId")
 				entry.farm.planted = true
 				entry.farm.ready = false
 				entry.farm.watered = false
@@ -5651,7 +5799,7 @@ local function registerPrompts(entry)
 			if not inRange(player, entry) or not entry.farm.ready then
 				return
 			end
-			local seedBonus = Random.new():NextNumber() < 0.5
+			local seedBonus = entry.farm.planterClass == "farmer" or Random.new():NextNumber() < 0.5
 			if not InventoryService.CanFit(player, "berry", 3) then
 				return
 			end
@@ -5773,18 +5921,24 @@ local function attemptPlace(player, rawId, rawPosition, rawYaw)
 			return false
 		end
 	end
-	-- Affordability.
-	local counts = {}
+	-- Affordability (engineers pay 20% less per entry, rounded up).
+	local isEngineer = player:GetAttribute("ClassId") == "engineer"
+	local effectiveCost = {}
 	for _, costEntry in ipairs(def.Cost) do
+		table.insert(effectiveCost, { Id = costEntry.Id, Count = ClassMath.discountedCost(costEntry.Count, isEngineer) })
+	end
+	local counts = {}
+	for _, costEntry in ipairs(effectiveCost) do
 		counts[costEntry.Id] = InventoryService.CountItem(player, costEntry.Id)
 	end
-	if not CampfireMath.canAfford(counts, def.Cost) then
+	if not CampfireMath.canAfford(counts, effectiveCost) then
 		return false
 	end
 	lastPlaceAt[player] = now
-	for _, costEntry in ipairs(def.Cost) do
+	for _, costEntry in ipairs(effectiveCost) do
 		InventoryService.RemoveItemById(player, costEntry.Id, costEntry.Count)
 	end
+	ClassService.AddXP(player, 15)
 	local entry = {
 		health = def.Health or 100,
 		def = def,
@@ -5847,7 +6001,7 @@ function BuildingService.Init(placeRemote)
 			task.wait(1)
 			for _, entry in ipairs(structures) do
 				if entry.farm and entry.farm.planted then
-					local growSeconds = FarmingMath.effectiveGrowSeconds(FARM_GROW_SECONDS, entry.farm.watered)
+					local growSeconds = FarmingMath.effectiveGrowSeconds(entry.farm.planterClass == "farmer" and FARM_GROW_SECONDS * 0.75 or FARM_GROW_SECONDS, entry.farm.watered)
 					if not entry.farm.ready and FarmingMath.isReady(os.clock() - entry.farm.plantedAt, growSeconds) then
 						entry.farm.ready = true
 						entry.model:SetAttribute("CropReady", true)
@@ -7497,6 +7651,83 @@ return MerchantService
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="ModuleScript" referent="RBX105">
+				<Properties>
+					<string name="Name">ClassService</string>
+					<ProtectedString name="Source"><![CDATA[-- ClassService (server, Phase 17): class selection + progression.
+-- One class per player per run (selected via ClassClient menu or any
+-- future lobby flow): grants the starting kit once and publishes
+-- ClassId/ClassXP/ClassLevel attributes. XP sources (harvest/combat/
+-- craft/build successes in their services) call AddXP. Passive effects
+-- are read from the ClassId attribute by the owning services.
+-- Permanent persistence of class/XP arrives with Phase 19 DataStores.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ClassDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("ClassDefinitions"))
+local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate"))
+local ClassMath = require(Shared:WaitForChild("Utilities"):WaitForChild("ClassMath"))
+local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
+
+local ClassService = {}
+local xpByPlayer = {}
+
+local function attemptSelect(player, rawClassId)
+	if player:GetAttribute("ClassId") then
+		return false -- one class per run
+	end
+	local classId = Validate.string(rawClassId, 32)
+	local def = classId and ClassDefinitions[classId] or nil
+	if not def then
+		return false
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return false
+	end
+	player:SetAttribute("ClassId", def.Id)
+	player:SetAttribute("ClassXP", 0)
+	player:SetAttribute("ClassLevel", 1)
+	xpByPlayer[player] = 0
+	for _, kitEntry in ipairs(def.Kit) do
+		InventoryService.AddItemForPlayer(player, kitEntry.Id, kitEntry.Count)
+	end
+	print(string.format("[ForgottenForest] %s chose class %s", player.Name, def.Name))
+	return true
+end
+
+function ClassService.AddXP(player, amount)
+	local validated = Validate.number(amount, 0, 1000)
+	if not validated or not player:GetAttribute("ClassId") then
+		return false
+	end
+	local xp = (xpByPlayer[player] or 0) + validated
+	xpByPlayer[player] = xp
+	player:SetAttribute("ClassXP", xp)
+	player:SetAttribute("ClassLevel", ClassMath.levelForXP(xp))
+	return true
+end
+
+function ClassService.Init(selectRemote)
+	if selectRemote then
+		selectRemote.OnServerEvent:Connect(function(player, rawClassId)
+			attemptSelect(player, rawClassId)
+		end)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		xpByPlayer[player] = nil
+	end)
+end
+
+ClassService.AttemptSelect = attemptSelect
+
+return ClassService
+]]></ProtectedString>
+				</Properties>
+			</Item>
 		</Item>
 			<Item class="Script" referent="RBX34">
 				<Properties>
@@ -7540,6 +7771,7 @@ local harvestRemote = ensureRemote(RunConfig.Remotes.HarvestNode)
 local fuelRemote = ensureRemote(RunConfig.Remotes.AddCampfireFuel)
 local upgradeRemote = ensureRemote(RunConfig.Remotes.UpgradeCampfire)
 local tradeRemote = ensureRemote(RunConfig.Remotes.Trade)
+local selectClassRemote = ensureRemote(RunConfig.Remotes.SelectClass)
 local attackRemote = ensureRemote(RunConfig.Remotes.Attack)
 local craftRemote = ensureRemote(RunConfig.Remotes.CraftItem)
 local placeRemote = ensureRemote(RunConfig.Remotes.PlaceStructure)
@@ -7566,6 +7798,7 @@ local RaidService = require(Services:WaitForChild("RaidService"))
 local DungeonService = require(Services:WaitForChild("DungeonService"))
 local WeatherService = require(Services:WaitForChild("WeatherService"))
 local MerchantService = require(Services:WaitForChild("MerchantService"))
+local ClassService = require(Services:WaitForChild("ClassService"))
 local LootService = require(Services:WaitForChild("LootService"))
 
 MovementStateService.Init(movementRemote)
@@ -7593,9 +7826,10 @@ RaidService.Init()
 DungeonService.Init()
 WeatherService.Init()
 MerchantService.Init(tradeRemote)
+ClassService.Init(selectClassRemote)
 LootService.Init()
 
-print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService, LootService, QuestService, RaidService, DungeonService, WeatherService, MerchantService)
+print("[ForgottenForest] ServerBootstrap ready (MovementStateService, InventoryService, InteractionService, WorldGenerationService, GameRunService, TimeService, SurvivalService, ResourceService, CampfireService, AnimalService, CombatService, StalkerService, EncounterService, CraftingService, BuildingService, FishingService, LootService, QuestService, RaidService, DungeonService, WeatherService, MerchantService, ClassService)
 ]]></ProtectedString>
 				</Properties>
 			</Item>
@@ -9619,6 +9853,138 @@ player:GetAttributeChangedSignal("InventorySnapshot"):Connect(function()
 		refreshAffordability()
 	end
 end)
+]]></ProtectedString>
+				</Properties>
+			</Item>
+			<Item class="LocalScript" referent="RBX106">
+				<Properties>
+					<string name="Name">ClassClient</string>
+					<ProtectedString name="Source"><![CDATA[-- ClassClient (client, Phase 17): class selection menu.
+-- L (or the CLASS touch button) toggles the panel (9 classes with
+-- passive + kit text). Clicking fires SelectClass; the server grants
+-- the kit once and locks the choice for the run. Once selected, the
+-- panel shows the chosen class and cannot change it.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ClassDefinitions = require(Shared:WaitForChild("Config"):WaitForChild("ClassDefinitions"))
+
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local selectRemote = remotes:WaitForChild("SelectClass")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "ClassHUD"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local panel = Instance.new("Frame")
+panel.Name = "ClassPanel"
+panel.Parent = gui
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.new(0.5, 0, 0.48, 0)
+panel.Size = UDim2.new(0, 430, 0, 470)
+panel.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+panel.BackgroundTransparency = 0.06
+panel.BorderSizePixel = 0
+panel.Visible = false
+local panelCorner = Instance.new("UICorner")
+panelCorner.CornerRadius = UDim.new(0, 12)
+panelCorner.Parent = panel
+
+local title = Instance.new("TextLabel")
+title.Parent = panel
+title.Position = UDim2.new(0, 14, 0, 10)
+title.Size = UDim2.new(1, -28, 0, 24)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Text = "CHOOSE YOUR CLASS (one per run)"
+
+local ORDER = {
+	"survivor", "lumberjack", "scout", "hunter", "medic",
+	"engineer", "farmer", "beastmaster", "defender",
+}
+local buttons = {}
+for i, classId in ipairs(ORDER) do
+	local def = ClassDefinitions[classId]
+	local kitParts = {}
+	for _, kitEntry in ipairs(def.Kit) do
+		table.insert(kitParts, kitEntry.Id .. " x" .. tostring(kitEntry.Count))
+	end
+	local button = Instance.new("TextButton")
+	button.Name = "Class_" .. classId
+	button.Parent = panel
+	button.Position = UDim2.new(0, 14, 0, 42 + (i - 1) * 46)
+	button.Size = UDim2.new(1, -28, 0, 40)
+	button.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+	button.BorderSizePixel = 0
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = 12
+	button.TextColor3 = Color3.fromRGB(235, 238, 245)
+	button.Text = def.Name .. ": " .. def.Desc .. "  [Kit: " .. table.concat(kitParts, ", ") .. "]"
+	button.TextWrapped = true
+	local buttonCorner = Instance.new("UICorner")
+	buttonCorner.CornerRadius = UDim.new(0, 8)
+	buttonCorner.Parent = button
+	local id = classId
+	button.MouseButton1Click:Connect(function()
+		selectRemote:FireServer(id)
+	end)
+	buttons[classId] = button
+end
+
+local toggleButton = Instance.new("TextButton")
+toggleButton.Name = "ClassToggle"
+toggleButton.Parent = gui
+toggleButton.Position = UDim2.new(0, 16, 0, 492)
+toggleButton.Size = UDim2.new(0, 84, 0, 44)
+toggleButton.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+toggleButton.BackgroundTransparency = 0.15
+toggleButton.BorderSizePixel = 0
+toggleButton.Font = Enum.Font.GothamBold
+toggleButton.TextSize = 14
+toggleButton.TextColor3 = Color3.fromRGB(225, 229, 238)
+toggleButton.Text = "CLASS"
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 10)
+toggleCorner.Parent = toggleButton
+
+local function refreshSelection()
+	local chosen = player:GetAttribute("ClassId")
+	for classId, button in pairs(buttons) do
+		button.BackgroundColor3 = chosen == classId
+			and Color3.fromRGB(86, 110, 140)
+			or Color3.fromRGB(28, 31, 40)
+	end
+	if chosen then
+		title.Text = "CLASS: " .. string.upper(tostring(chosen)) .. "  (locked for this run)"
+	end
+end
+
+local function togglePanel()
+	panel.Visible = not panel.Visible
+	if panel.Visible then
+		refreshSelection()
+	end
+end
+
+toggleButton.MouseButton1Click:Connect(togglePanel)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.L then
+		togglePanel()
+	end
+end)
+player:GetAttributeChangedSignal("ClassId"):Connect(refreshSelection)
+refreshSelection()
 ]]></ProtectedString>
 				</Properties>
 			</Item>

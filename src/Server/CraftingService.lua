@@ -14,6 +14,7 @@ local Validate = require(Shared:WaitForChild("Utilities"):WaitForChild("Validate
 local CraftingMath = require(Shared:WaitForChild("Utilities"):WaitForChild("CraftingMath"))
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 local CampfireService = require(script.Parent:WaitForChild("CampfireService"))
+local ClassService = require(script.Parent:WaitForChild("ClassService"))
 local BuildingService = require(script.Parent:WaitForChild("BuildingService"))
 
 local CraftingService = {}
@@ -65,7 +66,11 @@ local function attemptCraft(player, rawRecipeId)
 	for _, entry in ipairs(recipe.Cost) do
 		InventoryService.RemoveItemById(player, entry.Id, entry.Count)
 	end
-	return InventoryService.AddItemForPlayer(player, recipe.Result.Id, recipe.Result.Count)
+	local granted = InventoryService.AddItemForPlayer(player, recipe.Result.Id, recipe.Result.Count)
+	if granted then
+		ClassService.AddXP(player, 10)
+	end
+	return granted
 end
 
 function CraftingService.Init(craftRemote)

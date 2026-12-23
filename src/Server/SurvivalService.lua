@@ -114,6 +114,9 @@ local function applyDamage(player, amount)
 	if not humanoid or humanoid.Health <= 0 then
 		return false
 	end
+	if player:GetAttribute("ClassId") == "defender" then
+		validated = validated * 0.8
+	end
 	if humanoid.Health - validated <= 0 then
 		enterDowned(player, st, humanoid)
 	else
@@ -235,6 +238,12 @@ function SurvivalService.Init()
 					st.hunger = SurvivalMath.stepHunger(st.hunger, dt, S)
 					st.stamina, st.exhausted = SurvivalMath.stepStamina(
 						stateName, st.stamina, st.exhausted, enteredDash, dt, S)
+					if player:GetAttribute("ClassId") == "scout" and stateName ~= "sprint" and stateName ~= "dash" then
+						st.stamina = SurvivalMath.clamp(st.stamina + S.StaminaRegenPerSecond * 0.25 * dt, 0, S.MaxStamina)
+						if st.stamina >= S.ExhaustRecoverAt then
+							st.exhausted = false
+						end
+					end
 					if st.hunger <= 0 then
 						applyDamage(player, S.StarvationDamagePerSecond * dt)
 					end
